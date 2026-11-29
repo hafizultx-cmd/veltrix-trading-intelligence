@@ -1,0 +1,19 @@
+import { describe, expect, it } from "vitest";
+import { buildTradePlan } from "./trade-plan";
+import type { StructuralZone } from "./support-resistance";
+const zone=(id:string,side:"support"|"resistance",lower:number,upper:number):StructuralZone=>({id,side,lower,upper,center:(lower+upper)/2,tests:2,independentRejections:2,strength:"strong",firstTestIndex:1,lastTestIndex:10,maxReaction:2});
+describe("buildTradePlan",()=>{
+ it("uses fixed pip targets when no opposing structural zones qualify",()=>{
+  const p=buildTradePlan({direction:"buy",entry:2000,stopLoss:1990,pipSize:0.1,opposingZones:[]});
+  expect(p.targets.tp1.price).toBeCloseTo(2002);
+  expect(p.targets.tp2.price).toBeCloseTo(2003.5);
+  expect(p.targets.tp3.price).toBeCloseTo(2005);
+ });
+ it("uses qualified resistance zones for buy targets beyond each prior target",()=>{
+  const p=buildTradePlan({direction:"buy",entry:2000,stopLoss:1990,pipSize:0.1,opposingZones:[zone("r1","resistance",2004,2005),zone("r2","resistance",2010,2011)]});
+  expect(p.targets.tp2).toEqual({price:2004,source:"structural-zone"});
+  expect(p.targets.tp3).toEqual({price:2010,source:"structural-zone"});
+ });
+ it("rejects a stop on the wrong side of entry",()=>expect(()=>buildTradePlan({direction:"buy",entry:2000,stopLoss:2001,pipSize:0.1,opposingZones:[]})).toThrow(/protective direction/));
+ it("validates pip size",()=>expect(()=>buildTradePlan({direction:"sell",entry:2000,stopLoss:2010,pipSize:0,opposingZones:[]})).toThrow(/pip size/));
+});
