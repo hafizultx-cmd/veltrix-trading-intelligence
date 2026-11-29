@@ -156,7 +156,7 @@ export function runBacktest(candles:PriceCandle[],candidates:BacktestCandidate[]
         legs.push({target:"stop-loss",allocation:remaining,exitPrice,grossPips:gross,netPips:netGross,exitIndex:i});
         status="stop-loss";exitIndex=i;remaining=0;break;
       }
-      for(const t of pending.filter(t=>!gapTargets.some(g=>g.target===t.target))){
+      for(const t of pending.filter(t=>!stopHit||!gapTargets.some(g=>g.target===t.target))){
         const allocation=Math.min(remaining,config.targetAllocations[t.target]);
         if(allocation<=0)continue;
         const exitPrice=adverseExit(t.price,candidate.direction,config.slippagePricePerSide);
