@@ -89,6 +89,19 @@ describe("runBacktest",()=>{
   expect(result.trades[0].status).toBe("stop-loss");
   expect(result.trades[0].legs.map(leg=>leg.target)).toEqual(["stop-loss"]);
  });
+ it("aggregates overlapping trade exits on the same candle before measuring drawdown",()=>{
+  const data=bars([
+   [100,101,99.5,100.5],
+   [101,101.5,100.5,101],
+   [102.5,103.5,102,103.2],
+   [103.2,104.5,102.5,104.2],
+  ]);
+  const overlappingSell:BacktestCandidate={id:"same-candle-sell",signalIndex:2,direction:"sell",stopLoss:104,targets:{tp1:102,tp2:101,tp3:100},setup:"breakout-retest"};
+  const result=runBacktest(data,[candidate,overlappingSell],config);
+  expect(result.trades.map(trade=>trade.status)).toEqual(["tp3","stop-loss"]);
+  expect(result.trades[0].exitIndex).toBe(result.trades[1].exitIndex);
+  expect(result.summary.maxDrawdownPips).toBeGreaterThan(0);
+ });
  it("measures drawdown from the chronological sequence of partial exits",()=>{
   const data=bars([[100,101,99.5,100.5],[101,101.5,100.5,101],[102.2,102.5,102.1,102.3],[98,99,97.5,98.5]]);
   const result=runBacktest(data,[candidate],config);
