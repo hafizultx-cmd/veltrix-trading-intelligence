@@ -9,6 +9,8 @@ export interface BacktestCandidate {
   stopLoss:number;
   targets:{tp1:number;tp2:number;tp3:number};
   setup:string;
+  /** Confirmed M5 swing stops; each becomes active at the named candle open. */
+  trailingStops?:Array<{effectiveFromIndex:number;stopLoss:number}>;
 }
 export interface BacktestConfig {
   pipSize:number;
@@ -67,6 +69,16 @@ function validateCandidate(x:BacktestCandidate,candles:PriceCandle[],pipSize:num
    x.stopLoss>fill&&x.targets.tp1<fill&&x.targets.tp2<x.targets.tp1&&x.targets.tp3<x.targets.tp2;
   if(!ordered) return "Next-candle open invalidates the candidate's stop/target ordering.";
   if(!Number.isFinite(pipSize)||pipSize<=0)return "Pip size is invalid.";
+  let previousIndex=x.signalIndex+1,previousStop=x.stopLoss;
+  for(const trail of x.trailingStops??[]){
+    if(!Number.isInteger(trail.effectiveFromIndex)||trail.effectiveFromIndex<=previousIndex||
+      trail.effectiveFromIndex>=candles.length||!Number.isFinite(trail.stopLoss))
+      return "Trailing stops must have strictly increasing valid activation candle indexes and finite prices.";
+    const tightens=x.direction==="buy"?trail.stopLoss>previousStop:trail.stopLoss<previousStop;
+    const remainsProtective=x.direction==="buy"?trail.stopLoss<entry:trail.stopLoss>entry;
+    if(!tightens||!remainsProtective)return "Trailing stops must tighten the protective stop without reaching or crossing entry.";
+    previousIndex=trail.effectiveFromIndex;previousStop=trail.stopLoss;
+  }
   return null;
 }
 
@@ -93,19 +105,28 @@ export function runBacktest(candles:PriceCandle[],candidates:BacktestCandidate[]
       candidate.stopLoss>entryPrice&&candidate.targets.tp1<entryPrice&&candidate.targets.tp2<candidate.targets.tp1&&candidate.targets.tp3<candidate.targets.tp2;
     if(!ordered){rejectedCandidates++;continue;}
     const legs:BacktestExitLeg[]=[];let status:BacktestExitReason="end-of-data",exitIndex:number|null=null;
-    let remaining=1;let tp2ReachedAt:number|null=null;
+    let remaining=1;let tp2ReachedAt:number|null=null;let tp1ReachedAt:number|null=null;
+    let activeStop=candidate.stopLoss;let trailCursor=0;
     const reachedTargets=new Set<"tp1"|"tp2"|"tp3">();
     const notes:string[]=["Entry filled at the next candle open with adverse spread and slippage."];
     for(let i=entryIndex;i<candles.length&&remaining>1e-10;i++){
+      // A confirmed swing stop becomes active only on its declared candle
+      // open and only after TP1 was reached on an earlier completed candle.
+      while((candidate.trailingStops?.[trailCursor]?.effectiveFromIndex??Infinity)<=i){
+        const trail=candidate.trailingStops![trailCursor];
+        if(tp1ReachedAt!==null&&tp1ReachedAt<i)activeStop=trail.stopLoss;
+        trailCursor++;
+      }
       const range=executableRange(candles[i],candidate.direction,half);
-      const stopHit=candidate.direction==="buy"?range.low<=candidate.stopLoss:range.high>=candidate.stopLoss;
+      const stopHit=candidate.direction==="buy"?range.low<=activeStop:range.high>=activeStop;
       const executableOpen=candidate.direction==="buy"?candles[i].open-half:candles[i].open+half;
-      const gapThroughStop=stopHit&&(candidate.direction==="buy"?executableOpen<=candidate.stopLoss:executableOpen>=candidate.stopLoss);
+      const gapThroughStop=stopHit&&(candidate.direction==="buy"?executableOpen<=activeStop:executableOpen>=activeStop);
       const targets=(["tp1","tp2","tp3"] as const).map(t=>({target:t,price:candidate.targets[t],hit:candidate.direction==="buy"?range.high>=candidate.targets[t]:range.low<=candidate.targets[t]}));
       const hitTargets=targets.filter(t=>t.hit&&!reachedTargets.has(t.target));
       const gapTargets=targets.filter(t=>!reachedTargets.has(t.target)&&
         (candidate.direction==="buy"?executableOpen>=t.price:executableOpen<=t.price));
       for(const target of hitTargets)reachedTargets.add(target.target);
+      if(hitTargets.some(t=>t.target==="tp1")&&tp1ReachedAt===null)tp1ReachedAt=i;
       if(hitTargets.some(t=>t.target==="tp2")&&tp2ReachedAt===null)tp2ReachedAt=i;
       const pending=hitTargets.filter(t=>config.targetAllocations[t.target]>0);
       // A target crossed at the executable candle open is known to precede
@@ -128,7 +149,7 @@ export function runBacktest(candles:PriceCandle[],candidates:BacktestCandidate[]
       if(stopHit){
         // A gap through a stop is known to occur at the candle open, before its later high/low.
         // Use the worse executable opening price rather than granting a fill at the stop level.
-        const stopFill=gapThroughStop?executableOpen:candidate.stopLoss;
+        const stopFill=gapThroughStop?executableOpen:activeStop;
         const gross=(candidate.direction==="buy"?stopFill-entryPrice:entryPrice-stopFill)/config.pipSize;
         const exitPrice=adverseExit(stopFill,candidate.direction,config.slippagePricePerSide);
         const netGross=(candidate.direction==="buy"?exitPrice-entryPrice:entryPrice-exitPrice)/config.pipSize;
@@ -210,6 +231,7 @@ export function runBacktest(candles:PriceCandle[],candidates:BacktestCandidate[]
     "A stop gapped through at the candle open is filled from the worse executable opening price plus adverse slippage, not optimistically at the stop level.",
     "Target allocations are explicitly configured and must sum to 100%; no partial-exit allocation is assumed.",
     "Commission is supplied as round-turn pips per fully allocated trade; swap, financing, latency and market impact are not modeled.",
+    "Optional confirmed M5 swing-stop events activate at their declared candle open only after TP1 was reached on an earlier candle; stops can tighten but cannot reach or cross entry. The backtester does not derive swing events itself.",
     "Only one pre-TP2 entry is allowed at a time; a new candidate may be considered from the candle where TP2 is reached while the TP3 runner remains open. Ambiguous outcomes halt subsequent candidates pending manual review.",
     "Unclosed or ambiguous remainder is not liquidated; previously realised partial exits remain in portfolio P&L and drawdown, but unresolved trades are excluded from decisive performance statistics.",
     "Reaching TP2 unlocks the next signal opportunity even when its configured allocation is zero; same-candle stop/target ambiguity still blocks later candidates.",
