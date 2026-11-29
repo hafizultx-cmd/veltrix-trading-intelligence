@@ -4,8 +4,8 @@ import { useState } from "react";
 import MarketChart from "./components/market-chart";
 import {
   Activity, BarChart3, Bell, BookOpen, ChevronDown, CircleHelp, Command,
-  Crosshair, Gauge, Menu, Moon, PanelLeftClose, Settings2, ShieldCheck,
-  Signal, SlidersHorizontal, Sun, WifiOff, X
+  Crosshair, Gauge, Menu, PanelLeftClose, Settings2, ShieldCheck,
+  Signal, SlidersHorizontal, WifiOff, X
 } from "lucide-react";
 
 const navItems = [
@@ -21,7 +21,6 @@ export default function Home() {
   const [activeNav, setActiveNav] = useState("Chart");
   const [timeframe, setTimeframe] = useState("M5");
   const [menuOpen, setMenuOpen] = useState(false);
-  const [appearance, setAppearance] = useState<"dark" | "light">("dark");
   const [maOpen, setMaOpen] = useState(false);
   const [maPeriod, setMaPeriod] = useState(20);
   const [maShift, setMaShift] = useState(0);
@@ -30,7 +29,7 @@ export default function Home() {
   const [maEnabled, setMaEnabled] = useState(true);
 
   return (
-    <main className={`app-shell ${appearance}`}>
+    <main className="app-shell auto">
       <header className="topbar">
         <button className="brand" aria-label="VELTRIX home" onClick={() => setActiveNav("Chart")}>
           <span className="brand-mark">V</span>
@@ -39,7 +38,7 @@ export default function Home() {
         <div className="topbar-center"><span className="market-dot" /> MARKET WORKSPACE <span className="topbar-divider">/</span> XAUUSD</div>
         <div className="top-actions">
           <span className="environment-pill">DEMO SHELL</span>
-          <button className="icon-button" aria-label="Toggle appearance" onClick={() => setAppearance(appearance === "dark" ? "light" : "dark")}>{appearance === "dark" ? <Sun size={17}/> : <Moon size={17}/>}</button>
+          <span className="environment-pill">AUTO THEME</span>
           <button className="icon-button" aria-label="Notifications"><Bell size={17}/></button>
           <button className="avatar" aria-label="Owner profile">V</button>
         </div>

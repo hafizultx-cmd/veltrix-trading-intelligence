@@ -39,7 +39,7 @@ describe("calculateMovingAverage", () => {
   });
 
   it("rejects non-chronological candles and invalid periods", () => {
-    expect(() => calculateMovingAverage([...candles].reverse(), { period: 2, method: "simple" })).toThrow(/chronological/);
+    expect(() => calculateMovingAverage([...candles].reverse(), { period: 2, method: "simple" })).toThrow(/oldest-to-newest/);
     expect(() => calculateMovingAverage(candles, { period: 0, method: "simple" })).toThrow(/positive integer/);
   });
 

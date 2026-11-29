@@ -33,3 +33,18 @@ button{font:inherit;cursor:pointer}
 .indicator-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.indicator-grid label{display:flex;flex-direction:column;gap:5px;color:var(--muted);font:9px "DM Mono",monospace}.indicator-grid input,.indicator-grid select{height:32px;width:100%;min-width:0;border:1px solid var(--line);border-radius:5px;background:var(--surface);color:var(--text);padding:0 8px;font:10px Manrope,Arial,sans-serif}.indicator-note{font-size:9px;color:var(--muted);margin:12px 0 0}.ma-chip{margin-left:8px;padding:3px 6px;border:1px solid rgba(217,182,109,.3);border-radius:4px;color:var(--gold);font:8px "DM Mono",monospace}@media(max-width:650px){.indicator-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 .market-chart-canvas{width:100%;min-height:430px;flex:1;position:relative}
+
+
+/* Automatic appearance follows the operating system preference. */
+@media (prefers-color-scheme: light) {
+  .app-shell.auto {
+    color-scheme: light;
+    --bg: #f2f4f7;
+    --surface: #ffffff;
+    --surface-2: #f7f8fa;
+    --line: #e1e5eb;
+    --text: #202938;
+    --muted: #687487;
+    --gold: #a77b2d;
+  }
+}
