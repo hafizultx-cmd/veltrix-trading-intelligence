@@ -37,6 +37,14 @@ describe("runBacktest",()=>{
   expect(result.trades[0].legs.map(leg=>leg.target)).toEqual(["tp1"]);
   expect(result.trades[0].remainingAllocation).toBeCloseTo(0.5);
  });
+ it("realises a short opening-gap target before a later stop touch in the same candle",()=>{
+  const short:BacktestCandidate={id:"short-target-gap",signalIndex:0,direction:"sell",stopLoss:103,targets:{tp1:100,tp2:99,tp3:98},setup:"breakout-retest"};
+  const data=bars([[101,102,100,101],[101,102,100.5,101.5],[99,104,98.5,101]]);
+  const result=runBacktest(data,[short],config);
+  expect(result.trades[0].status).toBe("stop-loss");
+  expect(result.trades[0].legs.map(leg=>leg.target)).toEqual(["tp1","stop-loss"]);
+  expect(result.trades[0].legs.map(leg=>leg.allocation)).toEqual([0.5,0.5]);
+ });
  it("fills a short stop at the worse executable opening price after an upward gap",()=>{
   const short:BacktestCandidate={id:"short-gap",signalIndex:0,direction:"sell",stopLoss:103,targets:{tp1:100,tp2:99,tp3:98},setup:"breakout-retest"};
   const result=runBacktest(bars([[101,102,100,101],[101,102,100.5,101.5],[104,105,97,103]]),[short],config);
