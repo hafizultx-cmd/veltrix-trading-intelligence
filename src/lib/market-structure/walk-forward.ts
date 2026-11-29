@@ -6,10 +6,11 @@ import { classifyMultiTimeframeAlignment, getClosedCandles, type AnalysisTimefra
 import { detectEntrySetups, type EntrySetupConfig } from "./entry-setups";
 import { evaluateTradeCandidate, type DecisionResult } from "./decision-pipeline";
 import type { BacktestCandidate } from "../backtesting/backtest";
+import { deriveM5TrailingStops, type M5TrailingConfig } from "../backtesting/m5-trailing";
 export interface WalkForwardConfig {
  instrumentPipSize:number;zoneBuffer:number;maxStopDistancePips:number;minimumRiskRewardTp1:number;
  supportResistance:SupportResistanceConfig;zoneLifecycle:ZoneLifecycleConfig;entrySetups:EntrySetupConfig;
- minReactionDistance:number;separationBars:number;
+ minReactionDistance:number;separationBars:number;trailingStop?:M5TrailingConfig;
 }
 export interface WalkForwardInput {candles:{H1:PriceCandle[];M15:PriceCandle[];M5:PriceCandle[]};config:WalkForwardConfig}
 export interface WalkForwardDecision {asOfUtc:number;m5Index:number;setup:string;zoneId:string;result:DecisionResult}
@@ -87,8 +88,10 @@ export function runWalkForwardAnalysis(input:WalkForwardInput):WalkForwardResult
    if(result.status!=="approved-candidate"||!result.plan)continue;
    const p=result.plan,signalIndex=candles.M5.findIndex(c=>c.time===m5[currentM5Index].time);
    if(signalIndex<0)continue;
-   candidates.push({id:`wf-${signalIndex}-${candidate.setup}-${candidate.zoneId}`,signalIndex,direction:candidate.direction,
-    stopLoss:p.stopLoss,targets:{tp1:p.targets.tp1.price,tp2:p.targets.tp2.price,tp3:p.targets.tp3.price},setup:candidate.setup});
+   const backtestCandidate:BacktestCandidate={id:`wf-${signalIndex}-${candidate.setup}-${candidate.zoneId}`,signalIndex,direction:candidate.direction,
+    stopLoss:p.stopLoss,targets:{tp1:p.targets.tp1.price,tp2:p.targets.tp2.price,tp3:p.targets.tp3.price},setup:candidate.setup};
+   if(config.trailingStop)backtestCandidate.trailingStops=deriveM5TrailingStops(candles.M5,backtestCandidate,config.trailingStop);
+   candidates.push(backtestCandidate);
    approved++;
   }
   if(!setups.length)skipped.push({m5Index:i,reason:"No configured M5 entry pattern was detected."});
@@ -100,7 +103,8 @@ export function runWalkForwardAnalysis(input:WalkForwardInput):WalkForwardResult
   "An M15 zone enters the M5 timeline only at the first M5 candle opening at or after its pivot confirmation close; a straddling candle is excluded from zone evidence.",
   "Zone strength and rejection counts are rebuilt from M5 interactions after zone availability; pivot counts are not treated as independent rejection proof.",
   "The current MTF engine approves aligned or neutral-H1 continuation grades only; evidence-based countertrend approval is not implemented.",
-  "Spread, session, news, live-feed freshness, variable execution costs and dynamic trailing-stop simulation remain separate gates.",
+  "When explicitly configured, confirmed M5 pivot trailing events are attached to candidates; pivots activate only at the candle open after right-side confirmation and only after TP1 has been reached on an earlier candle.",
+  "Spread, session, news, live-feed freshness and variable execution costs remain separate gates.",
   "This engine produces deterministic technical candidates, not profitability evidence or live trade instructions.",
  ]};
 }
