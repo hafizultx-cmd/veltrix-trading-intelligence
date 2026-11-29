@@ -207,11 +207,12 @@ export async function GET(request: NextRequest) {
       }, { status: 503, headers: { "Cache-Control": "no-store" } });
     }
     const candles = await db<StoredCandle[]>(
-      `market_candles?symbol=eq.${encodeURIComponent(symbol)}&timeframe=eq.${timeframe}&is_complete=eq.true&select=time_utc,open,high,low,close,spread_points&order=time_utc.asc&limit=500`,
+      `market_candles?symbol=eq.${encodeURIComponent(symbol)}&timeframe=eq.${timeframe}&is_complete=eq.true&select=time_utc,open,high,low,close,spread_points&order=time_utc.desc&limit=500`,
     );
     return NextResponse.json({
       connected: true,
-      candles: candles.map(c => ({
+      // Fetch newest closed bars, then restore chronological order for charting.
+      candles: candles.reverse().map(c => ({
         time: Math.floor(Date.parse(c.time_utc) / 1000),
         open: c.open,
         high: c.high,
