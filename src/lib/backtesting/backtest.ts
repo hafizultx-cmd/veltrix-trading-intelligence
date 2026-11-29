@@ -17,7 +17,7 @@ export interface BacktestConfig {
   commissionPipsRoundTurn:number;
   targetAllocations:{tp1:number;tp2:number;tp3:number};
 }
-export interface BacktestExitLeg { target:"tp1"|"tp2"|"tp3"; allocation:number; exitPrice:number; grossPips:number; netPips:number; exitIndex:number }
+export interface BacktestExitLeg { target:"tp1"|"tp2"|"tp3"|"stop-loss"; allocation:number; exitPrice:number; grossPips:number; netPips:number; exitIndex:number }
 export interface BacktestTrade {
   id:string; setup:string; direction:TradeDirection; signalIndex:number; entryIndex:number;
   signalClose:number; entryPrice:number; initialStop:number;
@@ -53,6 +53,9 @@ function adverseEntry(mid:number,d:TradeDirection,halfSpread:number,slip:number)
 }
 function executableRange(c:PriceCandle,d:TradeDirection,halfSpread:number):{high:number;low:number}{
   return d==="buy"?{high:c.high-halfSpread,low:c.low-halfSpread}:{high:c.high+halfSpread,low:c.low+halfSpread};
+}
+function adverseExit(price:number,d:TradeDirection,slippage:number):number {
+  return d==="buy"?price-slippage:price+slippage;
 }
 function validateCandidate(x:BacktestCandidate,candles:PriceCandle[],pipSize:number):string|null {
   if(!x.id||!x.setup||!Number.isInteger(x.signalIndex)||x.signalIndex<0||x.signalIndex>=candles.length-1) return "Candidate requires an id, setup and a signal candle with a following entry candle.";
@@ -98,15 +101,18 @@ export function runBacktest(candles:PriceCandle[],candidates:BacktestCandidate[]
       }
       if(stopHit){
         const gross=(candidate.direction==="buy"?candidate.stopLoss-entryPrice:entryPrice-candidate.stopLoss)/config.pipSize;
-        legs.push({target:"tp1",allocation:remaining,exitPrice:candidate.stopLoss,grossPips:gross,netPips:gross-config.slippagePricePerSide*0/config.pipSize});
+        const exitPrice=adverseExit(candidate.stopLoss,candidate.direction,config.slippagePricePerSide);
+        const netGross=(candidate.direction==="buy"?exitPrice-entryPrice:entryPrice-exitPrice)/config.pipSize;
+        legs.push({target:"stop-loss",allocation:remaining,exitPrice,grossPips:gross,netPips:netGross});
         status="stop-loss";exitIndex=i;remaining=0;break;
       }
       for(const t of pending){
         const allocation=Math.min(remaining,config.targetAllocations[t.target]);
         if(allocation<=0)continue;
-        const exitPrice=t.price;
-        const gross=(candidate.direction==="buy"?exitPrice-entryPrice:entryPrice-exitPrice)/config.pipSize;
-        legs.push({target:t.target,allocation,exitPrice,grossPips:gross,netPips:gross});
+        const exitPrice=adverseExit(t.price,candidate.direction,config.slippagePricePerSide);
+        const gross=(candidate.direction==="buy"?t.price-entryPrice:entryPrice-t.price)/config.pipSize;
+        const netGross=(candidate.direction==="buy"?exitPrice-entryPrice:entryPrice-exitPrice)/config.pipSize;
+        legs.push({target:t.target,allocation,exitPrice,grossPips:gross,netPips:netGross});
         remaining-=allocation;
       }
       if(remaining<=1e-10){status=legs.at(-1)?.target??"tp3";exitIndex=i;break;}
@@ -116,10 +122,10 @@ export function runBacktest(candles:PriceCandle[],candidates:BacktestCandidate[]
     const closedAllocation=legs.reduce((s,l)=>s+l.allocation,0);
     const gross=legs.reduce((s,l)=>s+l.grossPips*l.allocation,0);
     const costs=config.commissionPipsRoundTurn*closedAllocation;
-    const net=gross-costs;
+    const net=legs.reduce((s,l)=>s+l.netPips*l.allocation,0)-costs;
     trades.push({id:candidate.id,setup:candidate.setup,direction:candidate.direction,signalIndex:candidate.signalIndex,entryIndex,signalClose,entryPrice,initialStop:candidate.stopLoss,status,exitIndex,legs,grossPips:closedAllocation>0?gross:null,netPips:closedAllocation>0?net:null,barsHeld:exitIndex===null?null:exitIndex-entryIndex,notes});
   }
-  const completed=trades.filter(t=>t.netPips!==null&&t.status!=="end-of-data");
+  const completed=trades.filter(t=>t.netPips!==null);
   const wins=completed.filter(t=>(t.netPips??0)>0).length,losses=completed.filter(t=>(t.netPips??0)<0).length;
   const grossPips=completed.reduce((s,t)=>s+(t.grossPips??0),0),netPips=completed.reduce((s,t)=>s+(t.netPips??0),0);
   const positive=completed.filter(t=>(t.netPips??0)>0).reduce((s,t)=>s+(t.netPips??0),0);
@@ -133,7 +139,7 @@ export function runBacktest(candles:PriceCandle[],candidates:BacktestCandidate[]
     averageBarsHeld:completed.length?completed.reduce((s,t)=>s+(t.barsHeld??0),0)/completed.length:null,
   },assumptions:[
     "Input OHLC candles are treated as mid-price; spread is applied symmetrically as half-spread at entry and exit trigger checks.",
-    "Entry occurs at the next candle open, with adverse half-spread and configured per-side slippage.",
+    "Entry occurs at the next candle open, with adverse half-spread and configured per-side slippage; exit fills also include configured adverse slippage.",
     "Stop/target levels are evaluated using executable bid/ask approximations; a stop and target in one candle is ambiguous and excluded from P&L statistics.",
     "Target allocations are explicitly configured and must sum to 100%; no partial-exit allocation is assumed.",
     "Commission is supplied as round-turn pips per fully allocated trade; swap, financing, latency and market impact are not modeled.",
