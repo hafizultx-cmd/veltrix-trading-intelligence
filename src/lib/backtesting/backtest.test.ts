@@ -82,4 +82,11 @@ describe("runBacktest",()=>{
   expect(result.trades.map(trade=>trade.id)).toEqual(["s1","after-zero-allocation-tp2"]);
   expect(result.summary.rejectedCandidates).toBe(0);
  });
+ it("does not reclassify a previously reached zero-allocation target as a same-bar ambiguity",()=>{
+  const data=bars([[100,101,99.5,100.5],[101,101.5,100.5,101],[102.2,102.5,102.1,102.3],[101,102.5,98.5,99]]);
+  const noTp1={...config,targetAllocations:{tp1:0,tp2:0.5,tp3:0.5}};
+  const result=runBacktest(data,[candidate],noTp1);
+  expect(result.trades[0].status).toBe("stop-loss");
+  expect(result.trades[0].legs.map(leg=>leg.target)).toEqual(["stop-loss"]);
+ });
 });
