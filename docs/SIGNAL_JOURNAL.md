@@ -35,6 +35,7 @@ Pending-entry, open, TP1, TP2, TP3, stop-loss, cancelled-before-entry and ambigu
 
 - `create_signal_journal(p_signal, p_event)` accepts a snake_case pending-entry snapshot and its `created` event. It rejects a creation payload that already contains an actual fill.
 - `apply_signal_journal_event(p_signal_id, p_expected_status, p_next_signal, p_event)` accepts the validated next snapshot and a lifecycle event. The event carries `event_type`, `event_time_utc`, `status_before`, `status_after`, optional `price`, and `details`.
-- The server-side adapter must map TypeScript camelCase state into the database's snake_case columns, calculate the summary fields from the validated lifecycle state, and pass the previous status as the optimistic concurrency guard.
+- `src/lib/server/signal-journal-store.ts` is the server-only RPC client. It uses `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`, maps validated TypeScript state into database RPC payloads, and never exposes the service-role key to browser code. The payload mapper lives in `signal-journal-persistence.ts` and has unit tests.
+- The server-side caller must validate lifecycle transitions before invoking the store and pass the previous status as the optimistic concurrency guard.
 - PostgreSQL transaction rollback ensures a failed audit insert also rolls back the associated snapshot mutation.
 - These functions are not a substitute for the TypeScript lifecycle validator. The service-role-only API layer remains responsible for validating allowed transitions and all exit-leg accounting before invoking the RPC.
