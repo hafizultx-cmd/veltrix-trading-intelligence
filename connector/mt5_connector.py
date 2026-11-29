@@ -79,9 +79,32 @@ def completed_bars(mt5: Any, symbol: str, timeframe: int, count: int) -> list[di
     return bars
 
 
+def build_symbol_quote(info: Any, tick: Any | None) -> dict[str, Any]:
+    """Build broker precision and current quote fields without assuming XAUUSD digits."""
+    point = float(info.point)
+    bid = float(tick.bid) if tick is not None and float(tick.bid) > 0 else None
+    ask = float(tick.ask) if tick is not None and float(tick.ask) > 0 else None
+    spread_points = (
+        (ask - bid) / point
+        if bid is not None and ask is not None and ask >= bid and point > 0
+        else None
+    )
+    return {
+        "digits": int(info.digits),
+        "point": point,
+        "tradeTickSize": float(info.trade_tick_size),
+        "tradeTickValue": float(info.trade_tick_value),
+        "bid": bid,
+        "ask": ask,
+        "liveSpreadPoints": spread_points,
+        "tickTimeUtc": utc_iso(tick.time) if tick is not None else None,
+    }
+
+
 def publish_batch(api_url: str, token: str, symbol: str, timeframe: str,
                   bars: list[dict[str, Any]], last_tick_utc: str | None,
-                  last_completed_candle_utc: str | None = None) -> int:
+                  last_completed_candle_utc: str | None = None,
+                  symbol_quote: dict[str, Any] | None = None) -> int:
     payload = {
         "symbol": symbol,
         "timeframe": timeframe,
@@ -89,6 +112,8 @@ def publish_batch(api_url: str, token: str, symbol: str, timeframe: str,
         "lastCompletedCandleUtc": last_completed_candle_utc or (bars[-1]["timeUtc"] if bars else None),
         "candles": bars,
     }
+    if symbol_quote is not None:
+        payload["symbolQuote"] = symbol_quote
     request = Request(
         api_url + "/api/market/candles",
         data=json.dumps(payload, separators=(",", ":"), allow_nan=False).encode("utf-8"),
@@ -169,6 +194,7 @@ def main() -> int:
                 if info is None:
                     raise RuntimeError(f"Symbol metadata unavailable for {symbol}.")
                 last_tick_utc = utc_iso(tick.time) if tick is not None else None
+                symbol_quote = build_symbol_quote(info, tick)
                 logging.debug(
                     "Resolved %s metadata: digits=%s point=%s tick_size=%s tick_value=%s",
                     symbol, info.digits, info.point, info.trade_tick_size, info.trade_tick_value,
@@ -186,11 +212,12 @@ def main() -> int:
                     if not unseen:
                         if label == "M1" and last_published.get("M1"):
                             heartbeat_candle = utc_iso(last_published["M1"])
-                            publish_batch(api_url, ingest_token, symbol, label, [], last_tick_utc, heartbeat_candle)
+                            publish_batch(api_url, ingest_token, symbol, label, [], last_tick_utc, heartbeat_candle, symbol_quote if label == "M1" else None)
                         continue
                     latest_completed = unseen[-1]["timeUtc"] if label == "M1" else None
                     accepted = publish_batch(
-                        api_url, ingest_token, symbol, label, unseen, last_tick_utc, latest_completed
+                        api_url, ingest_token, symbol, label, unseen, last_tick_utc, latest_completed,
+                        symbol_quote if label == "M1" else None,
                     )
                     last_published[label] = int(datetime.fromisoformat(unseen[-1]["timeUtc"]).timestamp())
                     logging.info("Published %s %s candle(s) for %s.", accepted, label, symbol)
