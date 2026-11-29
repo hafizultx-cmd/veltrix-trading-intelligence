@@ -30,8 +30,8 @@ Do not copy illustrative settings into a live or historical HFM test without ver
 
 1. Entry is the next candle open with adverse spread and slippage.
 2. Exit trigger checks use an executable-price approximation: bid-side range for a long and ask-side range for a short.
-3. Stop and target touched in the same OHLC candle produce an `ambiguous` result. No intrabar order is invented.
-4. Target legs are realised at the target level plus adverse exit slippage. Stop exits use the stop level plus adverse exit slippage.
+3. Stop and target touched in the same OHLC candle produce an `ambiguous` result. No intrabar order is invented, except when the candle opens through the stop: the opening gap establishes that the stop was executable before later intrabar prices.
+4. Target legs are realised at the target level plus adverse exit slippage. A stop exit uses the stop level plus adverse exit slippage unless price gaps through it at the candle open; then the worse executable opening price is used before adverse slippage.
 5. Only one candidate may be active before TP2. A new candidate is permitted from the candle where TP2 is reached while the TP3 runner remains open. An ambiguous outcome halts later candidates for manual review.
 6. A remaining open position at end-of-data is not force-liquidated. Previously realised partial exits remain in realised P&L.
 7. Swap, financing, variable intrabar spread, latency, market impact, partial-fill behavior, broker stop-distance rules, session/news filters, and dynamic M5 trailing-stop events are not yet modeled.
@@ -62,7 +62,7 @@ The allocation values above are illustrative only. VELTRIX requires the research
 - Use broker-sourced XAUUSD historical candles with symbol suffix and UTC timestamps verified.
 - Obtain historical or defensible spread and commission assumptions, including session variation where available.
 - Calibrate pip size and price precision from the actual HFM symbol metadata.
-- Add realistic slippage and gap handling, plus news/session exclusions if they are part of the strategy.
+- Calibrate gap handling against broker tick data where possible; the OHLC model treats a gap through a stop as an opening-price fill, but still cannot model intrabar liquidity or actual execution.
 - Run in-sample and out-of-sample periods, walk-forward tests, and sensitivity analysis.
 - Review ambiguous-bar frequency and rejected candidate reasons.
 - Independently reconcile sample trades against MT5 chart history.

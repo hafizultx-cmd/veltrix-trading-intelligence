@@ -97,14 +97,19 @@ export function runBacktest(candles:PriceCandle[],candidates:BacktestCandidate[]
     for(let i=entryIndex;i<candles.length&&remaining>1e-10;i++){
       const range=executableRange(candles[i],candidate.direction,half);
       const stopHit=candidate.direction==="buy"?range.low<=candidate.stopLoss:range.high>=candidate.stopLoss;
+      const executableOpen=candidate.direction==="buy"?candles[i].open-half:candles[i].open+half;
+      const gapThroughStop=stopHit&&(candidate.direction==="buy"?executableOpen<=candidate.stopLoss:executableOpen>=candidate.stopLoss);
       const targets=(["tp1","tp2","tp3"] as const).map(t=>({target:t,price:candidate.targets[t],hit:candidate.direction==="buy"?range.high>=candidate.targets[t]:range.low<=candidate.targets[t]}));
       const pending=targets.filter(t=>t.hit&&config.targetAllocations[t.target]>0&&!legs.some(l=>l.target===t.target));
-      if(stopHit&&pending.length){
+      if(stopHit&&pending.length&&!gapThroughStop){
         status="ambiguous";exitIndex=i;notes.push("Stop and one or more targets were reachable in the same OHLC candle; intrabar order is unknowable.");break;
       }
       if(stopHit){
-        const gross=(candidate.direction==="buy"?candidate.stopLoss-entryPrice:entryPrice-candidate.stopLoss)/config.pipSize;
-        const exitPrice=adverseExit(candidate.stopLoss,candidate.direction,config.slippagePricePerSide);
+        // A gap through a stop is known to occur at the candle open, before its later high/low.
+        // Use the worse executable opening price rather than granting a fill at the stop level.
+        const stopFill=gapThroughStop?executableOpen:candidate.stopLoss;
+        const gross=(candidate.direction==="buy"?stopFill-entryPrice:entryPrice-stopFill)/config.pipSize;
+        const exitPrice=adverseExit(stopFill,candidate.direction,config.slippagePricePerSide);
         const netGross=(candidate.direction==="buy"?exitPrice-entryPrice:entryPrice-exitPrice)/config.pipSize;
         legs.push({target:"stop-loss",allocation:remaining,exitPrice,grossPips:gross,netPips:netGross,exitIndex:i});
         status="stop-loss";exitIndex=i;remaining=0;break;
@@ -154,7 +159,8 @@ export function runBacktest(candles:PriceCandle[],candidates:BacktestCandidate[]
   },assumptions:[
     "Input OHLC candles are treated as mid-price; spread is applied symmetrically as half-spread at entry and exit trigger checks.",
     "Entry occurs at the next candle open, with adverse half-spread and configured per-side slippage; exit fills also include configured adverse slippage.",
-    "Stop/target levels are evaluated using executable bid/ask approximations; a stop and target in one candle is ambiguous and excluded from P&L statistics.",
+    "Stop/target levels are evaluated using executable bid/ask approximations; a stop and target in one candle is ambiguous unless the candle opens through the stop, in which case the opening gap establishes stop-first chronology.",
+    "A stop gapped through at the candle open is filled from the worse executable opening price plus adverse slippage, not optimistically at the stop level.",
     "Target allocations are explicitly configured and must sum to 100%; no partial-exit allocation is assumed.",
     "Commission is supplied as round-turn pips per fully allocated trade; swap, financing, latency and market impact are not modeled.",
     "Only one pre-TP2 entry is allowed at a time; a new candidate may be considered from the candle where TP2 is reached while the TP3 runner remains open. Ambiguous outcomes halt subsequent candidates pending manual review.",
