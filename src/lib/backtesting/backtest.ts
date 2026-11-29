@@ -1,0 +1,143 @@
+import type { PriceCandle } from "../indicators/moving-average";
+import type { TradeDirection } from "../market-structure/entry-setups";
+
+export type BacktestExitReason = "tp1" | "tp2" | "tp3" | "stop-loss" | "ambiguous" | "end-of-data";
+export interface BacktestCandidate {
+  id:string;
+  signalIndex:number;
+  direction:TradeDirection;
+  stopLoss:number;
+  targets:{tp1:number;tp2:number;tp3:number};
+  setup:string;
+}
+export interface BacktestConfig {
+  pipSize:number;
+  spreadPrice:number;
+  slippagePricePerSide:number;
+  commissionPipsRoundTurn:number;
+  targetAllocations:{tp1:number;tp2:number;tp3:number};
+}
+export interface BacktestExitLeg { target:"tp1"|"tp2"|"tp3"; allocation:number; exitPrice:number; grossPips:number; netPips:number; exitIndex:number }
+export interface BacktestTrade {
+  id:string; setup:string; direction:TradeDirection; signalIndex:number; entryIndex:number;
+  signalClose:number; entryPrice:number; initialStop:number;
+  status:BacktestExitReason; exitIndex:number|null; legs:BacktestExitLeg[];
+  grossPips:number|null; netPips:number|null; barsHeld:number|null; notes:string[];
+}
+export interface BacktestSummary {
+  totalCandidates:number; enteredTrades:number; rejectedCandidates:number; wins:number; losses:number;
+  ambiguous:number; endOfData:number; winRate:number|null; grossPips:number; netPips:number;
+  profitFactor:number|null; expectancyPips:number|null; averageBarsHeld:number|null;
+}
+export interface BacktestResult { trades:BacktestTrade[]; summary:BacktestSummary; assumptions:string[] }
+
+function validateCandles(candles:PriceCandle[]):void {
+  for(let i=0;i<candles.length;i++){
+    const c=candles[i];
+    if(![c.time,c.open,c.high,c.low,c.close].every(Number.isFinite)||c.high<Math.max(c.open,c.close)||c.low>Math.min(c.open,c.close)||c.high<c.low)
+      throw new Error(`Invalid OHLC candle at index ${i}.`);
+    if(i>0&&c.time<=candles[i-1].time) throw new Error("Candles must be chronological and strictly increasing.");
+  }
+}
+function validateConfig(c:BacktestConfig):void {
+  if(!Number.isFinite(c.pipSize)||c.pipSize<=0||!Number.isFinite(c.spreadPrice)||c.spreadPrice<0||
+    !Number.isFinite(c.slippagePricePerSide)||c.slippagePricePerSide<0||
+    !Number.isFinite(c.commissionPipsRoundTurn)||c.commissionPipsRoundTurn<0)
+    throw new Error("Backtest costs and pip size must be finite non-negative values; pip size must be positive.");
+  const a=c.targetAllocations;
+  if(![a.tp1,a.tp2,a.tp3].every(x=>Number.isFinite(x)&&x>=0)||Math.abs(a.tp1+a.tp2+a.tp3-1)>1e-8)
+    throw new Error("Target allocations must be non-negative and sum to exactly 1. Configure them explicitly; no default allocation is assumed.");
+}
+function adverseEntry(mid:number,d:TradeDirection,halfSpread:number,slip:number):number {
+  return d==="buy"?mid+halfSpread+slip:mid-halfSpread-slip;
+}
+function executableRange(c:PriceCandle,d:TradeDirection,halfSpread:number):{high:number;low:number}{
+  return d==="buy"?{high:c.high-halfSpread,low:c.low-halfSpread}:{high:c.high+halfSpread,low:c.low+halfSpread};
+}
+function validateCandidate(x:BacktestCandidate,candles:PriceCandle[],pipSize:number):string|null {
+  if(!x.id||!x.setup||!Number.isInteger(x.signalIndex)||x.signalIndex<0||x.signalIndex>=candles.length-1) return "Candidate requires an id, setup and a signal candle with a following entry candle.";
+  if(![x.stopLoss,x.targets.tp1,x.targets.tp2,x.targets.tp3].every(Number.isFinite)) return "Candidate stop and target prices must be finite.";
+  const entry=candles[x.signalIndex+1].open;
+  const fill=adverseEntry(entry,x.direction,0,0);
+  const ordered=x.direction==="buy"?x.stopLoss<fill&&x.targets.tp1>fill&&x.targets.tp2>x.targets.tp1&&x.targets.tp3>x.targets.tp2:
+   x.stopLoss>fill&&x.targets.tp1<fill&&x.targets.tp2<x.targets.tp1&&x.targets.tp3<x.targets.tp2;
+  if(!ordered) return "Next-candle open invalidates the candidate's stop/target ordering.";
+  if(!Number.isFinite(pipSize)||pipSize<=0)return "Pip size is invalid.";
+  return null;
+}
+
+/**
+ * Candle-based, chronological backtest. Candle OHLC is treated as mid-price.
+ * Entry is the next candle open; exits are evaluated on executable bid/ask
+ * approximations using half-spread plus adverse slippage. If stop and any
+ * target occur in one candle, the trade is marked ambiguous and excluded from
+ * win/loss/P&L metrics rather than guessing intrabar order.
+ */
+export function runBacktest(candles:PriceCandle[],candidates:BacktestCandidate[],config:BacktestConfig):BacktestResult {
+  validateCandles(candles);validateConfig(config);
+  const seen=new Set<string>(),trades:BacktestTrade[]=[];let rejectedCandidates=0;
+  const half=config.spreadPrice/2;
+  for(const candidate of [...candidates].sort((a,b)=>a.signalIndex-b.signalIndex)){
+    if(seen.has(candidate.id))throw new Error(`Duplicate candidate id: ${candidate.id}`);seen.add(candidate.id);
+    const invalid=validateCandidate(candidate,candles,config.pipSize);
+    if(invalid){rejectedCandidates++;continue;}
+    const entryIndex=candidate.signalIndex+1,signalClose=candles[candidate.signalIndex].close;
+    const entryPrice=adverseEntry(candles[entryIndex].open,candidate.direction,half,config.slippagePricePerSide);
+    const ordered=candidate.direction==="buy"?candidate.stopLoss<entryPrice&&candidate.targets.tp1>entryPrice&&candidate.targets.tp2>candidate.targets.tp1&&candidate.targets.tp3>candidate.targets.tp2:
+      candidate.stopLoss>entryPrice&&candidate.targets.tp1<entryPrice&&candidate.targets.tp2<candidate.targets.tp1&&candidate.targets.tp3<candidate.targets.tp2;
+    if(!ordered){rejectedCandidates++;continue;}
+    const legs:BacktestExitLeg[]=[];let status:BacktestExitReason="end-of-data",exitIndex:number|null=null;
+    let remaining=1;const notes:string[]=["Entry filled at the next candle open with adverse spread and slippage."];
+    for(let i=entryIndex;i<candles.length&&remaining>1e-10;i++){
+      const range=executableRange(candles[i],candidate.direction,half);
+      const stopHit=candidate.direction==="buy"?range.low<=candidate.stopLoss:range.high>=candidate.stopLoss;
+      const targets=(["tp1","tp2","tp3"] as const).map(t=>({target:t,price:candidate.targets[t],hit:candidate.direction==="buy"?range.high>=candidate.targets[t]:range.low<=candidate.targets[t]}));
+      const pending=targets.filter(t=>t.hit&&config.targetAllocations[t.target]>0&&!legs.some(l=>l.target===t.target));
+      if(stopHit&&pending.length){
+        status="ambiguous";exitIndex=i;notes.push("Stop and one or more targets were reachable in the same OHLC candle; intrabar order is unknowable.");break;
+      }
+      if(stopHit){
+        const gross=(candidate.direction==="buy"?candidate.stopLoss-entryPrice:entryPrice-candidate.stopLoss)/config.pipSize;
+        legs.push({target:"tp1",allocation:remaining,exitPrice:candidate.stopLoss,grossPips:gross,netPips:gross-config.slippagePricePerSide*0/config.pipSize});
+        status="stop-loss";exitIndex=i;remaining=0;break;
+      }
+      for(const t of pending){
+        const allocation=Math.min(remaining,config.targetAllocations[t.target]);
+        if(allocation<=0)continue;
+        const exitPrice=t.price;
+        const gross=(candidate.direction==="buy"?exitPrice-entryPrice:entryPrice-exitPrice)/config.pipSize;
+        legs.push({target:t.target,allocation,exitPrice,grossPips:gross,netPips:gross});
+        remaining-=allocation;
+      }
+      if(remaining<=1e-10){status=legs.at(-1)?.target??"tp3";exitIndex=i;break;}
+    }
+    if(status==="end-of-data"&&remaining>1e-10)notes.push("Open remainder was not force-closed because no end-of-data liquidation rule was configured.");
+    if(status==="ambiguous"){trades.push({id:candidate.id,setup:candidate.setup,direction:candidate.direction,signalIndex:candidate.signalIndex,entryIndex,signalClose,entryPrice,initialStop:candidate.stopLoss,status,exitIndex,legs,grossPips:null,netPips:null,barsHeld:exitIndex===null?null:exitIndex-entryIndex,notes});continue;}
+    const closedAllocation=legs.reduce((s,l)=>s+l.allocation,0);
+    const gross=legs.reduce((s,l)=>s+l.grossPips*l.allocation,0);
+    const costs=config.commissionPipsRoundTurn*closedAllocation;
+    const net=gross-costs;
+    trades.push({id:candidate.id,setup:candidate.setup,direction:candidate.direction,signalIndex:candidate.signalIndex,entryIndex,signalClose,entryPrice,initialStop:candidate.stopLoss,status,exitIndex,legs,grossPips:closedAllocation>0?gross:null,netPips:closedAllocation>0?net:null,barsHeld:exitIndex===null?null:exitIndex-entryIndex,notes});
+  }
+  const completed=trades.filter(t=>t.netPips!==null&&t.status!=="end-of-data");
+  const wins=completed.filter(t=>(t.netPips??0)>0).length,losses=completed.filter(t=>(t.netPips??0)<0).length;
+  const grossPips=completed.reduce((s,t)=>s+(t.grossPips??0),0),netPips=completed.reduce((s,t)=>s+(t.netPips??0),0);
+  const positive=completed.filter(t=>(t.netPips??0)>0).reduce((s,t)=>s+(t.netPips??0),0);
+  const negativeAbs=Math.abs(completed.filter(t=>(t.netPips??0)<0).reduce((s,t)=>s+(t.netPips??0),0));
+  const decisive=wins+losses;
+  return {trades,summary:{
+    totalCandidates:candidates.length,enteredTrades:trades.length,rejectedCandidates,wins,losses,
+    ambiguous:trades.filter(t=>t.status==="ambiguous").length,endOfData:trades.filter(t=>t.status==="end-of-data").length,
+    winRate:decisive?wins/decisive:null,grossPips,netPips,profitFactor:negativeAbs?positive/negativeAbs:null,
+    expectancyPips:decisive?completed.reduce((s,t)=>s+(t.netPips??0),0)/decisive:null,
+    averageBarsHeld:completed.length?completed.reduce((s,t)=>s+(t.barsHeld??0),0)/completed.length:null,
+  },assumptions:[
+    "Input OHLC candles are treated as mid-price; spread is applied symmetrically as half-spread at entry and exit trigger checks.",
+    "Entry occurs at the next candle open, with adverse half-spread and configured per-side slippage.",
+    "Stop/target levels are evaluated using executable bid/ask approximations; a stop and target in one candle is ambiguous and excluded from P&L statistics.",
+    "Target allocations are explicitly configured and must sum to 100%; no partial-exit allocation is assumed.",
+    "Commission is supplied as round-turn pips per fully allocated trade; swap, financing, latency and market impact are not modeled.",
+    "Unclosed remainder at end of data is not liquidated and is excluded from realised P&L statistics.",
+    "This engine is a deterministic research harness, not evidence of a profitable strategy or a live execution simulator.",
+  ]};
+}

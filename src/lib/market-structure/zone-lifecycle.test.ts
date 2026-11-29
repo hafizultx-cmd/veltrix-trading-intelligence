@@ -24,49 +24,39 @@ describe("evaluateZoneLifecycle", () => {
     expect(result.statusIndex).toBe(4);
     expect(result.breakDirection).toBe("up");
   });
-
   it("recognises a resistance-to-support flip only after retest and confirmation", () => {
-    const candles = bars(
-      [100, 102, 103, 102, 101.2, 102],
-      [100, 102, 103, 103, 102, 103],
-      [100, 102, 102, 101, 100.5, 101],
-    );
+    const candles = bars([100, 102, 103, 102, 101.2, 102], [100,102,103,103,102,103], [100,102,102,101,100.5,101]);
     const result = evaluateZoneLifecycle(resistance, candles, 5, 2, { breakConfirmBars: 2 });
     expect(result.status).toBe("flipped");
     expect(result.statusIndex).toBe(5);
   });
-
   it("does not inspect candles after currentIndex", () => {
-    const candles = bars([100, 102, 102, 103, 90, 90]);
-    const result = evaluateZoneLifecycle(resistance, candles, 3, 2, { breakConfirmBars: 2 });
+    const candles = bars([100,102,102,103,90,90]);
+    const result = evaluateZoneLifecycle(resistance,candles,3,2,{breakConfirmBars:2});
     expect(result.status).toBe("broken");
     expect(result.statusIndex).toBe(3);
   });
-
   it("expires untouched active zones after the configured age", () => {
-    const candles = bars([100, 100, 100, 100, 100, 100]);
-    const result = evaluateZoneLifecycle(resistance, candles, 5, 2, { maxAgeBars: 2 });
+    const candles = bars([90,90,90,90,90,90]);
+    const result = evaluateZoneLifecycle(resistance,candles,5,2,{maxAgeBars:2});
     expect(result.status).toBe("expired");
     expect(result.statusIndex).toBe(5);
   });
-
   it("refreshes zone age after a later interaction", () => {
-    const candles = bars([100, 100, 100, 100, 100, 100, 100], [100, 100, 100, 101, 101, 100, 100], [100, 100, 100, 100, 100, 100, 100]);
-    const result = evaluateZoneLifecycle(resistance, candles, 6, 2, { maxAgeBars: 2 });
+    const candles = bars([90,90,90,100,100,90,90], [90,90,90,101,101,90,90], [90,90,90,99,99,90,90]);
+    const result = evaluateZoneLifecycle(resistance,candles,6,2,{maxAgeBars:2});
     expect(result.status).toBe("active");
-    expect(result.lastInteractionIndex).toBe(6);
+    expect(result.lastInteractionIndex).toBe(4);
   });
-
   it("clears a failed break candidate before counting a new sequence", () => {
-    const candles = bars([100, 102, 100, 102, 103]);
-    const result = evaluateZoneLifecycle(resistance, candles, 4, 2, { breakConfirmBars: 2 });
+    const candles = bars([100,102,100,102,103]);
+    const result = evaluateZoneLifecycle(resistance,candles,4,2,{breakConfirmBars:2});
     expect(result.status).toBe("broken");
     expect(result.statusIndex).toBe(4);
   });
-
   it("rejects invalid configuration and future zone availability", () => {
-    const candles = bars([100, 100, 100]);
-    expect(() => evaluateZoneLifecycle(resistance, candles, 2, 3)).toThrow(/availableFromIndex/);
-    expect(() => evaluateZoneLifecycle(resistance, candles, 2, 2, { breakConfirmBars: 0 })).toThrow(/configuration/);
+    const candles = bars([90,90,90]);
+    expect(() => evaluateZoneLifecycle(resistance,candles,2,3)).toThrow(/availableFromIndex/);
+    expect(() => evaluateZoneLifecycle(resistance,candles,2,2,{breakConfirmBars:0})).toThrow(/configuration/);
   });
 });
