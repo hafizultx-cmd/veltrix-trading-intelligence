@@ -52,6 +52,15 @@ describe("runBacktest",()=>{
   expect(result.trades[0].legs[0].exitPrice).toBeCloseTo(104.15);
   expect(result.trades[0].legs[0].grossPips).toBeCloseTo((100.85-104.1)/0.1);
  });
+ it("applies mirrored short entry/exit costs and deducts commission once per closed allocation",()=>{
+  const short:BacktestCandidate={id:"short-costs",signalIndex:0,direction:"sell",stopLoss:103,targets:{tp1:100,tp2:99,tp3:98},setup:"breakout-retest"};
+  const data=bars([[101,102,100,101],[101,102,100.5,101.5],[100,100.2,99.8,100]]);
+  const result=runBacktest(data,[short],config);
+  expect(result.trades[0].entryPrice).toBeCloseTo(100.85);
+  expect(result.trades[0].legs[0].exitPrice).toBeCloseTo(100.05);
+  expect(result.trades[0].legs[0].netPips).toBeCloseTo(8);
+  expect(result.trades[0].netPips).toBeCloseTo(3.9);
+ });
  it("records weighted target exits and realised pip result",()=>{
   const result=runBacktest(bars([[100,101,99.5,100.5],[101,101.5,100.5,101],[102.5,103.5,102,103.2],[104.5,105,104,104.8]]),[candidate],config);
   expect(result.trades[0].status).toBe("tp3");
