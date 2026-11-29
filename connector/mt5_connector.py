@@ -61,7 +61,8 @@ def completed_bars(mt5: Any, symbol: str, timeframe: int, count: int) -> list[di
     rates = mt5.copy_rates_from_pos(symbol, timeframe, 0, count + 1)
     if rates is None:
         raise RuntimeError(f"MT5 candle request failed: {mt5.last_error()}")
-    # MT5 position zero is the still-forming bar; returned records are oldest-to-newest.
+    # MT5 bar index 0 is the still-forming bar. The returned NumPy batch is
+    # ordered oldest-to-newest, so the current (newest) bar is the final row.
     closed = rates[:-1]
     bars = []
     for row in closed:
