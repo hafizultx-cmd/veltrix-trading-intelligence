@@ -89,4 +89,12 @@ describe("runBacktest",()=>{
   expect(result.trades[0].status).toBe("stop-loss");
   expect(result.trades[0].legs.map(leg=>leg.target)).toEqual(["stop-loss"]);
  });
+ it("measures drawdown from the chronological sequence of partial exits",()=>{
+  const data=bars([[100,101,99.5,100.5],[101,101.5,100.5,101],[102.2,102.5,102.1,102.3],[98,99,97.5,98.5]]);
+  const result=runBacktest(data,[candidate],config);
+  expect(result.trades[0].status).toBe("stop-loss");
+  expect(result.trades[0].legs.map(leg=>leg.target)).toEqual(["tp1","stop-loss"]);
+  expect(result.summary.maxDrawdownPips).toBeGreaterThan(0);
+  expect(result.summary.maxConsecutiveLosses).toBe(1);
+ });
 });
