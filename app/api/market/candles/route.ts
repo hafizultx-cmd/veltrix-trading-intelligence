@@ -62,8 +62,8 @@ function isIncomingCandle(value: unknown): value is IncomingCandle {
     Number.isFinite(Date.parse(value.timeUtc)) &&
     numeric.every(v => typeof v === "number" && Number.isFinite(v)) &&
     [value.open, value.high, value.low, value.close].every(v => (v as number) > 0) &&
-    Number.isSafeInteger(value.tickVolume) &&
-    Number.isSafeInteger(value.spreadPoints) &&
+    Number.isSafeInteger(value.tickVolume as number) &&
+    Number.isSafeInteger(value.spreadPoints as number) &&
     (value.tickVolume as number) >= 0 &&
     (value.spreadPoints as number) >= 0 &&
     (value.high as number) >= Math.max(value.open as number, value.close as number) &&
