@@ -32,7 +32,7 @@ Do not copy illustrative settings into a live or historical HFM test without ver
 2. Exit trigger checks use an executable-price approximation: bid-side range for a long and ask-side range for a short.
 3. Stop and target touched in the same OHLC candle produce an `ambiguous` result. No intrabar order is invented, except when the candle opens through the stop: the opening gap establishes that the stop was executable before later intrabar prices.
 4. Target legs are realised at the target level plus adverse exit slippage. A stop exit uses the stop level plus adverse exit slippage unless price gaps through it at the candle open; then the worse executable opening price is used before adverse slippage.
-5. Only one candidate may be active before TP2. A new candidate is permitted from the candle where TP2 is reached while the TP3 runner remains open. An ambiguous outcome halts later candidates for manual review.
+5. Only one candidate may be active before TP2. A new candidate is permitted from the candle where TP2 is reached while the TP3 runner remains open, even if the configured TP2 allocation is zero. If a stop and any unprocessed target are both reachable in the same candle, the trade is ambiguous. An ambiguous outcome halts later candidates for manual review.
 6. A remaining open position at end-of-data is not force-liquidated. Previously realised partial exits remain in realised P&L.
 7. Swap, financing, variable intrabar spread, latency, market impact, partial-fill behavior, broker stop-distance rules, session/news filters, and dynamic M5 trailing-stop events are not yet modeled.
 8. The summary is price-pip based, not account-currency return. It does not model lot sizing or account equity exposure.
@@ -41,7 +41,7 @@ Do not copy illustrative settings into a live or historical HFM test without ver
 
 The result includes per-trade entry/exit details, allocation legs, gross and net pips, win/loss counts, win rate, profit factor, expectancy, maximum realised-equity drawdown in pips, maximum consecutive losses, and ambiguous/end-of-data counts.
 
-Ambiguous trades are excluded from P&L and win/loss metrics. Trades with only partial realised exits at end-of-data contribute only those realised legs; the unclosed remainder is not marked to market.
+Portfolio gross/net P&L and realised drawdown include every closed allocation, including partial exits before a later ambiguous candle or end-of-data. The unresolved remainder is not marked to market. Ambiguous and end-of-data trades are excluded from decisive win/loss, win rate, profit factor, expectancy, average holding-time and consecutive-loss statistics; only fully closed TP/SL outcomes qualify.
 
 ## Example
 
