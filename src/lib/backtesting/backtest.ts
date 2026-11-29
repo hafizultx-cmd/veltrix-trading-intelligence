@@ -144,10 +144,30 @@ export function runBacktest(candles:PriceCandle[],candidates:BacktestCandidate[]
   const positive=completed.filter(t=>(t.netPips??0)>0).reduce((s,t)=>s+(t.netPips??0),0);
   const negativeAbs=Math.abs(completed.filter(t=>(t.netPips??0)<0).reduce((s,t)=>s+(t.netPips??0),0));
   const decisive=wins+losses;
-  let equity=0,peak=0,maxDrawdownPips=0,lossStreak=0,maxConsecutiveLosses=0;
-  for(const trade of [...completed].sort((a,b)=>a.signalIndex-b.signalIndex)){
-    equity+=trade.netPips??0;peak=Math.max(peak,equity);maxDrawdownPips=Math.max(maxDrawdownPips,peak-equity);
-    if((trade.netPips??0)<0){lossStreak++;maxConsecutiveLosses=Math.max(maxConsecutiveLosses,lossStreak);}else if((trade.netPips??0)>0)lossStreak=0;
+  // Realised drawdown follows the actual exit chronology, including partial
+  // exits from overlapping runners. Signal order is not necessarily exit order.
+  const realisedEvents=trades
+    .filter(t=>t.status!=="ambiguous")
+    .flatMap(t=>t.legs.map((leg,index)=>({
+      exitIndex:leg.exitIndex,
+      order:index,
+      contribution:leg.netPips*leg.allocation-config.commissionPipsRoundTurn*leg.allocation,
+    })))
+    .sort((a,b)=>a.exitIndex-b.exitIndex||a.order-b.order);
+  let equity=0,peak=0,maxDrawdownPips=0;
+  for(const event of realisedEvents){
+    equity+=event.contribution;
+    peak=Math.max(peak,equity);
+    maxDrawdownPips=Math.max(maxDrawdownPips,peak-equity);
+  }
+  const closedInExitOrder=[...completed].sort((a,b)=>
+    (Math.max(...a.legs.map(l=>l.exitIndex),a.entryIndex))-
+    (Math.max(...b.legs.map(l=>l.exitIndex),b.entryIndex))
+  );
+  let lossStreak=0,maxConsecutiveLosses=0;
+  for(const trade of closedInExitOrder){
+    if((trade.netPips??0)<0){lossStreak++;maxConsecutiveLosses=Math.max(maxConsecutiveLosses,lossStreak);}
+    else if((trade.netPips??0)>0)lossStreak=0;
   }
   return {trades,summary:{
     totalCandidates:candidates.length,enteredTrades:trades.length,rejectedCandidates,wins,losses,
