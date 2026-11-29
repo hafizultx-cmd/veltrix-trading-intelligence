@@ -32,4 +32,16 @@ describe("buildTradePlan",()=>{
  });
  it("rejects a stop on the wrong side of entry",()=>expect(()=>buildTradePlan({direction:"buy",entry:2000,stopLoss:2001,pipSize:0.1,opposingZones:[]})).toThrow(/protective direction/));
  it("validates pip size",()=>expect(()=>buildTradePlan({direction:"sell",entry:2000,stopLoss:2010,pipSize:0,opposingZones:[]})).toThrow(/pip size/));
+ it("uses the nearest qualified support zones for sell targets in descending price order",()=>{
+  const p=buildTradePlan({direction:"sell",entry:2000,stopLoss:2010,pipSize:0.1,opposingZones:[zone("s2","support",1989,1990),zone("s1","support",1995,1996)]});
+  expect(p.targets.tp2).toEqual({price:1996,source:"structural-zone"});
+  expect(p.targets.tp3).toEqual({price:1990,source:"structural-zone"});
+  expect(p.targets.tp1.price).toBeLessThan(2000);
+ });
+ it("applies the sell-side zone buffer above each support near edge",()=>{
+  const p=buildTradePlan({direction:"sell",entry:2000,stopLoss:2010,pipSize:0.1,zoneBuffer:0.5,opposingZones:[zone("s1","support",1995,1996),zone("s2","support",1989,1990)]});
+  expect(p.targets.tp2.price).toBe(1996.5);
+  expect(p.targets.tp3.price).toBe(1990.5);
+  expect(p.targets.tp3.price).toBeLessThan(p.targets.tp2.price);
+ });
 });
