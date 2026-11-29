@@ -21,7 +21,6 @@ minStrongRejections = input.int(2, "Rejections for strong zone", minval=1, maxva
 maxZones = input.int(40, "Maximum stored zones", minval=10, maxval=80, group=groupSR)
 originMultiplier = input.float(2.0, "Displacement/origin range multiplier", minval=1.2, step=0.1, group=groupSR)
 showMinor = input.bool(false, "Show minor zones", group=groupSR, tooltip="Off by default: display stronger, more relevant zones only.")
-showLabels = input.bool(true, "Show zone labels", group=groupSR)
 
 // Pip handling. XAUUSD broker digit conventions differ, so do not assume one Point = one pip.
 groupPip = "Pip Definition"
