@@ -65,6 +65,7 @@ export default function Home() {
     publisherConnected: false, quoteFresh: false, brokerSymbol: null,
     latestSpreadPoints: null, lastTickUtc: null,
     lastCompletedCandleUtc: null, lastSyncUtc: null,
+    digits: null, point: null, bid: null, ask: null, liveSpreadPoints: null,
   });
 
   return (
@@ -146,6 +147,10 @@ export default function Home() {
                   <div className="health-row"><span>Last completed candle</span><strong>{feedHealth.lastCompletedCandleUtc ? new Date(feedHealth.lastCompletedCandleUtc).toLocaleString() : "—"}</strong></div>
                   <div className="health-row"><span>Last tick</span><strong>{feedHealth.lastTickUtc ? new Date(feedHealth.lastTickUtc).toLocaleString() : "—"}</strong></div>
                   <div className="health-row"><span>Quote freshness</span><strong className={feedHealth.quoteFresh ? "online-text" : "offline-text"}>{feedHealth.quoteFresh ? "Fresh" : "Stale / unavailable"}</strong></div>
+                  <div className="health-row"><span>Broker price precision</span><strong>{feedHealth.digits === null ? "—" : `${feedHealth.digits} digits`}</strong></div>
+                  <div className="health-row"><span>Broker point size</span><strong>{feedHealth.point === null ? "—" : feedHealth.point}</strong></div>
+                  <div className="health-row"><span>Bid / Ask</span><strong>{feedHealth.bid === null || feedHealth.ask === null ? "—" : `${feedHealth.bid.toFixed(feedHealth.digits ?? 2)} / ${feedHealth.ask.toFixed(feedHealth.digits ?? 2)}`}</strong></div>
+                  <div className="health-row"><span>Live spread</span><strong>{feedHealth.liveSpreadPoints === null ? "—" : `${feedHealth.liveSpreadPoints.toFixed(1)} points`}</strong></div>
                   <div className="health-row"><span>Last {timeframe} bar spread</span><strong>{feedHealth.latestSpreadPoints === null ? "—" : `${feedHealth.latestSpreadPoints} points`}</strong></div>
                   <div className="health-row"><span>Last sync</span><strong>{feedHealth.lastSyncUtc ? new Date(feedHealth.lastSyncUtc).toLocaleString() : "—"}</strong></div>
                 </section>
