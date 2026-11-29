@@ -39,7 +39,7 @@ Do not copy illustrative settings into a live or historical HFM test without ver
 
 ## Returned metrics
 
-The result includes per-trade entry/exit details, allocation legs, remaining open allocation, gross and net realised pips, win/loss counts, win rate, profit factor, expectancy, maximum realised-equity drawdown in pips, maximum consecutive losses, and ambiguous/end-of-data counts.
+The result includes per-trade entry/exit details, allocation legs, remaining open allocation, gross and net realised pips, win/loss counts, win rate, profit factor, expectancy, maximum realised-equity drawdown in pips, maximum consecutive losses, and ambiguous/end-of-data counts. Realised drawdown aggregates all exits recorded on the same OHLC candle before updating equity, because candle data cannot establish the intrabar ordering of different trades' exits.
 
 Portfolio gross/net P&L and realised drawdown include every closed allocation, including partial exits before a later ambiguous candle or end-of-data. The unresolved remainder is not marked to market. Ambiguous and end-of-data trades are excluded from decisive win/loss, win rate, profit factor, expectancy, average holding-time and consecutive-loss statistics; only fully closed TP/SL outcomes qualify.
 
