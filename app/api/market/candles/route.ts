@@ -6,6 +6,39 @@ export const dynamic = "force-dynamic";
 
 const timeframes = new Set(["M1", "M5", "M15", "M30", "H1", "H4"]);
 const staleAfterMs = 90_000;
+const maxPayloadBytes = 1_000_000;
+
+class PayloadTooLargeError extends Error {}
+
+async function readLimitedBody(request: NextRequest): Promise<string> {
+  const reader = request.body?.getReader();
+  if (!reader) return "";
+
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxPayloadBytes) {
+        await reader.cancel();
+        throw new PayloadTooLargeError("Feed payload exceeds the 1 MB limit.");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const body = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(body);
+}
 
 interface IncomingCandle {
   timeUtc: string;
@@ -106,13 +139,17 @@ async function db<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export async function POST(request: NextRequest) {
-  const contentLength = Number(request.headers.get("content-length") ?? 0);
-  if (Number.isFinite(contentLength) && contentLength > 1_000_000) {
+  const contentLengthHeader = request.headers.get("content-length");
+  const contentLength = contentLengthHeader && /^\\d+$/.test(contentLengthHeader)
+    ? Number(contentLengthHeader)
+    : 0;
+  if (contentLength > maxPayloadBytes) {
     return NextResponse.json({ message: "Feed payload exceeds the 1 MB limit." }, { status: 413 });
   }
   if (!authorised(request)) return NextResponse.json({ message: "Unauthorised feed publisher." }, { status: 401 });
   try {
-    const raw: unknown = await request.json();
+    const rawText = await readLimitedBody(request);
+    const raw: unknown = JSON.parse(rawText);
     if (!isRecord(raw)) return NextResponse.json({ message: "Invalid feed payload." }, { status: 400 });
     const body = raw as unknown as IngestBody;
     if (typeof body.symbol !== "string" || !/^XAUUSD[A-Z0-9._-]*$/i.test(body.symbol)) {
@@ -134,6 +171,18 @@ export async function POST(request: NextRequest) {
     }
     const nowMs = Date.now();
     const timestamps = body.candles.map(c => Date.parse(c.timeUtc));
+    const lastCompletedMs = body.lastCompletedCandleUtc
+      ? Date.parse(body.lastCompletedCandleUtc)
+      : null;
+    if (lastCompletedMs !== null && lastCompletedMs > nowMs + 120_000) {
+      return NextResponse.json({ message: "Last completed candle timestamp is unexpectedly in the future." }, { status: 400 });
+    }
+    if (timestamps.length > 0 && lastCompletedMs !== null &&
+        lastCompletedMs !== timestamps[timestamps.length - 1]) {
+      return NextResponse.json({
+        message: "Last completed candle timestamp must match the newest candle in the batch.",
+      }, { status: 400 });
+    }
     if (timestamps.some((time, index) =>
       time > nowMs + 120_000 || (index > 0 && time <= timestamps[index - 1])
     )) {
@@ -191,7 +240,8 @@ export async function POST(request: NextRequest) {
       healthUpdated: body.timeframe === "M1",
     });
   } catch (error) {
-    return NextResponse.json({ message: error instanceof Error ? error.message : "Feed ingest failed." }, { status: 400 });
+    const status = error instanceof PayloadTooLargeError ? 413 : 400;
+    return NextResponse.json({ message: error instanceof Error ? error.message : "Feed ingest failed." }, { status });
   }
 }
 
