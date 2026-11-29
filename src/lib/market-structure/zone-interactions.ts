@@ -21,9 +21,9 @@ const DEFAULTS:ZoneInteractionConfig={minReactionDistance:0.5,separationBars:3};
 
 /**
  * Counts distinct post-availability visits to a known zone. Consecutive
- * candles overlapping the zone are one visit; a rejection is counted once
- * only after a later close moves away by the configured price distance.
- * The scan is chronological and never uses candles after endIndex.
+ * candles overlapping the zone are one visit; a rejection is counted only
+ * after a later, non-overlapping candle closes sufficiently away. The scan
+ * is chronological and never uses candles after endIndex.
  */
 export function measureZoneInteractions(
  zone:StructuralZone,candles:PriceCandle[],availableFromIndex:number,endIndex=candles.length-1,
@@ -58,7 +58,9 @@ export function measureZoneInteractions(
   }else if(activeTouch!==null){
    awayBars++;
   }
-  if(activeTouch!==null&&!confirmedForTouch){
+  // The touch candle itself cannot prove rejection. Require a later candle
+  // whose full range has left the zone and whose close meets the reaction threshold.
+  if(activeTouch!==null&&!touch&&!confirmedForTouch){
    const reaction=zone.side==="support"?c.close-zone.upper:zone.lower-c.close;
    if(reaction>=cfg.minReactionDistance){
     confirmedForTouch=true;maxReaction=Math.max(maxReaction,reaction);
