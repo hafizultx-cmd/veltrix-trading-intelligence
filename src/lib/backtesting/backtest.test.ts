@@ -32,6 +32,7 @@ describe("runBacktest",()=>{
  it("records weighted target exits and realised pip result",()=>{
   const result=runBacktest(bars([[100,101,99.5,100.5],[101,101.5,100.5,101],[102.5,103.5,102,103.2],[104.5,105,104,104.8]]),[candidate],config);
   expect(result.trades[0].status).toBe("tp3");
+  expect(result.trades[0].remainingAllocation).toBeCloseTo(0);
   expect(result.trades[0].legs.map(x=>x.target)).toEqual(["tp1","tp2","tp3"]);
   expect(result.trades[0].netPips).not.toBeNull();
  });
@@ -59,6 +60,7 @@ describe("runBacktest",()=>{
   expect(result.trades[0].status).toBe("ambiguous");
   expect(result.trades[0].legs.map(leg=>leg.target)).toEqual(["tp1"]);
   expect(result.trades[0].netPips).not.toBeNull();
+  expect(result.trades[0].remainingAllocation).toBeCloseTo(0.5);
   expect(result.summary.netPips).toBeGreaterThan(0);
   expect(result.summary.wins).toBe(0);
   expect(result.summary.winRate).toBeNull();
@@ -67,6 +69,7 @@ describe("runBacktest",()=>{
   const data=bars([[100,101,99.5,100.5],[101,102.5,100.5,102.2]]);
   const result=runBacktest(data,[candidate],config);
   expect(result.trades[0].status).toBe("end-of-data");
+  expect(result.trades[0].remainingAllocation).toBeCloseTo(0.5);
   expect(result.summary.netPips).toBeGreaterThan(0);
   expect(result.summary.wins).toBe(0);
   expect(result.summary.winRate).toBeNull();
