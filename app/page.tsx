@@ -26,6 +26,9 @@ export default function Home() {
   const [maShift, setMaShift] = useState(0);
   const [maMethod, setMaMethod] = useState("Exponential");
   const [maPrice, setMaPrice] = useState("Close");
+  const [maTimeframe, setMaTimeframe] = useState("All timeframes");
+  const [maColor, setMaColor] = useState("#d9b66d");
+  const [maLineStyle, setMaLineStyle] = useState("Solid");
   const [maEnabled, setMaEnabled] = useState(true);
   const [feedHealth, setFeedHealth] = useState<FeedHealth>({
     publisherConnected: false, quoteFresh: false, lastTickUtc: null,
@@ -35,9 +38,9 @@ export default function Home() {
   return (
     <main className="app-shell auto">
       <header className="topbar">
-        <button className="brand" aria-label="VELTRIX home" onClick={() => setActiveNav("Chart")}>
-          <span className="brand-mark">V</span>
-          <span className="brand-copy"><strong>VELTRIX</strong><small>TRADING INTELLIGENCE</small></span>
+        <button className="brand" aria-label="SPARTAN home" onClick={() => setActiveNav("Chart")}>
+          <span className="brand-mark">S</span>
+          <span className="brand-copy"><strong>SPARTAN</strong><small>TRADING OS</small></span>
         </button>
         <div className="topbar-center"><span className="market-dot" /> MARKET WORKSPACE <span className="topbar-divider">/</span> XAUUSD</div>
         <div className="top-actions">
@@ -61,7 +64,7 @@ export default function Home() {
           </nav>
           <div className="sidebar-spacer"/>
           <div className="workspace-label">SYSTEM</div>
-          <button className="nav-item" onClick={() => setActiveNav("Settings")}><Settings2 size={17}/><span>Settings</span></button>
+          <button className="nav-item" className={`nav-item ${activeNav === "Settings" ? "active" : ""}`} onClick={() => { setActiveNav("Settings"); setMenuOpen(false); }}><Settings2 size={17}/><span>Settings</span></button>
           <div className="sidebar-footer">
             <div className="secure-icon"><ShieldCheck size={16}/></div>
             <div><strong>Owner workspace</strong><small>Administrative access</small></div>
@@ -88,11 +91,11 @@ export default function Home() {
                   <div className="instrument"><div className="instrument-symbol">Au</div><div><strong>Gold / US Dollar</strong><small>XAUUSD · Spot Gold</small></div><span className="market-tag">PRIMARY</span></div>
                   <div className="chart-tools"><button className="tool-button" onClick={() => setMaOpen(!maOpen)}><SlidersHorizontal size={15}/><span>Indicators</span></button><button className="tool-button"><PanelLeftClose size={15}/></button></div>
                 </div>
-                {maOpen && <div className="indicator-panel"><div className="indicator-title"><strong>Moving Average</strong><label><input type="checkbox" checked={maEnabled} onChange={e => setMaEnabled(e.target.checked)}/> Enabled</label></div><div className="indicator-grid"><label>Period<input type="number" min="1" max="500" value={maPeriod} onChange={e => setMaPeriod(Math.max(1,Math.min(500,Number(e.target.value)||1)))}/></label><label>Shift<input type="number" min="-500" max="500" value={maShift} onChange={e => setMaShift(Math.max(-500,Math.min(500,Number(e.target.value)||0)))}/></label><label>Method<select value={maMethod} onChange={e => setMaMethod(e.target.value)}><option>Simple</option><option>Exponential</option><option>Smoothed</option><option>Linear Weighted</option></select></label><label>Apply to<select value={maPrice} onChange={e => setMaPrice(e.target.value)}><option>Close</option><option>Open</option><option>High</option><option>Low</option><option>Median</option><option>Typical</option><option>Weighted</option></select></label><label>Timeframe<select defaultValue="All timeframes"><option>All timeframes</option>{timeframes.map(t => <option key={t}>{t}</option>)}</select></label><label>Line colour<input type="color" defaultValue="#d9b66d"/></label><label>Line style<select defaultValue="Solid"><option>Solid</option><option>Dashed</option><option>Dotted</option></select></label></div><p className="indicator-note">MA({maPeriod}) · {maMethod} · {maPrice} · Shift {maShift}. Calculation will use verified MT5 candles when the feed is connected.</p></div>}<div className="chart-toolbar">
+                {maOpen && <div className="indicator-panel"><div className="indicator-title"><strong>Moving Average</strong><label><input type="checkbox" checked={maEnabled} onChange={e => setMaEnabled(e.target.checked)}/> Enabled</label></div><div className="indicator-grid"><label>Period<input type="number" min="1" max="500" value={maPeriod} onChange={e => setMaPeriod(Math.max(1,Math.min(500,Number(e.target.value)||1)))}/></label><label>Shift<input type="number" min="-500" max="500" value={maShift} onChange={e => setMaShift(Math.max(-500,Math.min(500,Number(e.target.value)||0)))}/></label><label>Method<select value={maMethod} onChange={e => setMaMethod(e.target.value)}><option>Simple</option><option>Exponential</option><option>Smoothed</option><option>Linear Weighted</option></select></label><label>Apply to<select value={maPrice} onChange={e => setMaPrice(e.target.value)}><option>Close</option><option>Open</option><option>High</option><option>Low</option><option>Median</option><option>Typical</option><option>Weighted</option></select></label><label>Timeframe<select value={maTimeframe} onChange={e => setMaTimeframe(e.target.value)}><option>All timeframes</option>{timeframes.map(t => <option key={t}>{t}</option>)}</select></label><label>Line colour<input type="color" value={maColor} onChange={e => setMaColor(e.target.value)}/></label><label>Line style<select value={maLineStyle} onChange={e => setMaLineStyle(e.target.value)}><option>Solid</option><option>Dashed</option><option>Dotted</option></select></label></div><p className="indicator-note">MA({maPeriod}) · {maMethod} · {maPrice} · Shift {maShift}. Calculation will use verified MT5 candles when the feed is connected.</p></div>}<div className="chart-toolbar">
                   <div className="timeframes">{timeframes.map(t => <button key={t} className={timeframe === t ? "selected" : ""} onClick={() => setTimeframe(t)}>{t}</button>)}</div>
                   <div className="chart-tool-label"><Crosshair size={14}/> <span>Crosshair</span>{maEnabled && <span className="ma-chip">MA {maPeriod}</span>}</div>
                 </div>
-                <MarketChart timeframe={timeframe} onFeedHealth={setFeedHealth} maEnabled={maEnabled} maPeriod={maPeriod} maShift={maShift} maMethod={maMethod} maPrice={maPrice}/>
+                <MarketChart timeframe={timeframe} onFeedHealth={setFeedHealth} maEnabled={maEnabled} maPeriod={maPeriod} maShift={maShift} maMethod={maMethod} maPrice={maPrice} maTimeframe={maTimeframe} maColor={maColor} maLineStyle={maLineStyle}/>
                 <div className="chart-footer"><span><span className="legend-dot gold"/> Relevant structural zones</span><span><span className="legend-dot green"/> BUY</span><span><span className="legend-dot red"/> SELL</span><span className="chart-footer-note">No synthetic candles displayed</span></div>
               </section>
 
@@ -141,10 +144,10 @@ export default function Home() {
               <section className="panel module-panel"><div className="module-panel-heading"><div><h3>Strategy framework</h3><p>Current analysis model and explicit limitations</p></div></div><div className="settings-row"><div><strong>Instrument</strong><small>Primary analysis instrument</small></div><span className="setting-value">XAUUSD</span></div><div className="settings-row"><div><strong>Timeframe hierarchy</strong><small>Context / structure / execution</small></div><span className="setting-value">H1 / M15 / M5</span></div><div className="settings-row"><div><strong>Execution mode</strong><small>No broker order placement</small></div><span className="setting-value">Analysis only</span></div></section>
             </div>
           ) : (
-            <section className="panel placeholder-page"><div className="placeholder-icon"><Activity size={24}/></div><h2>{activeNav}</h2><p>This module is part of the VELTRIX build roadmap. Its data services and permissions will be implemented before it is enabled.</p><span className="coming-soon">FOUNDATION PHASE</span></section>
+            <section className="panel placeholder-page"><div className="placeholder-icon"><Activity size={24}/></div><h2>{activeNav}</h2><p>This module is part of the SPARTAN build roadmap. Its data services and permissions will be implemented before it is enabled.</p><span className="coming-soon">FOUNDATION PHASE</span></section>
           )}
 
-          <footer className="app-footer"><span>VELTRIX TERMINAL <span className="footer-separator">·</span> FOUNDATION BUILD</span><span>PRECISION IN EVERY MOVE.</span></footer>
+          <footer className="app-footer"><span>SPARTAN TRADING OS <span className="footer-separator">·</span> FOUNDATION BUILD</span><span>PRECISION IN EVERY MOVE.</span></footer>
         </section>
       </div>
     </main>
