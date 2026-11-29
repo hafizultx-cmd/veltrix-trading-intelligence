@@ -65,6 +65,20 @@ describe("runWalkForwardAnalysis",()=>{
   expect(second.candidates.filter(x=>x.signalIndex<base.M5.length)).toEqual(first.candidates);
   expect(second.skipped.filter(x=>x.m5Index<base.M5.length)).toEqual(first.skipped);
  });
+ it("attaches chronological M5 trailing events when explicitly configured",()=>{
+  const source={H1:wave(0,60,3600,3,9),M15:wave(0,240,900,2,11),M5:wave(0,720,300,1.5,13)};
+  const result=runWalkForwardAnalysis({candles:source,config:{...config,trailingStop:{leftBars:2,rightBars:2,buffer:0.1}}});
+  expect(result.candidates.length).toBeGreaterThan(0);
+  expect(result.candidates.every(candidate=>Array.isArray(candidate.trailingStops))).toBe(true);
+  for(const candidate of result.candidates){
+   let previous=candidate.stopLoss;
+   for(const event of candidate.trailingStops??[]){
+    expect(event.effectiveFromIndex).toBeGreaterThan(candidate.signalIndex+1);
+    expect(candidate.direction==="buy"?event.stopLoss>previous&&event.stopLoss<source.M5[candidate.signalIndex+1].open:event.stopLoss<previous&&event.stopLoss>source.M5[candidate.signalIndex+1].open).toBe(true);
+    previous=event.stopLoss;
+   }
+  }
+ });
  it("rejects non-chronological source candles",()=>{
   expect(()=>runWalkForwardAnalysis({candles:{H1:flat(0,4,3600),M15:flat(0,12,900),M5:flat(0,12,300).reverse()},config})).toThrow(/M5 must be chronological/);
  });
