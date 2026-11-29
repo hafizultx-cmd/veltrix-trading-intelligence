@@ -53,4 +53,30 @@ describe("runBacktest",()=>{
   expect(()=>runBacktest(bars([[100,99,98,100],[101,102,100,101]]),[candidate],config)).toThrow(/Invalid OHLC/);
   expect(()=>runBacktest(bars([[100,101,99,100],[101,102,100,101]]),[candidate,{...candidate,signalIndex:0}],config)).toThrow(/Duplicate/);
  });
+ it("retains earlier realised partial exits when a later candle is ambiguous",()=>{
+  const data=bars([[100,101,99.5,100.5],[101,102.5,100.5,102.2],[102.2,103.5,98,101]]);
+  const result=runBacktest(data,[candidate],config);
+  expect(result.trades[0].status).toBe("ambiguous");
+  expect(result.trades[0].legs.map(leg=>leg.target)).toEqual(["tp1"]);
+  expect(result.trades[0].netPips).not.toBeNull();
+  expect(result.summary.netPips).toBeGreaterThan(0);
+  expect(result.summary.wins).toBe(0);
+  expect(result.summary.winRate).toBeNull();
+ });
+ it("does not count an end-of-data partial exit as a completed win",()=>{
+  const data=bars([[100,101,99.5,100.5],[101,102.5,100.5,102.2]]);
+  const result=runBacktest(data,[candidate],config);
+  expect(result.trades[0].status).toBe("end-of-data");
+  expect(result.summary.netPips).toBeGreaterThan(0);
+  expect(result.summary.wins).toBe(0);
+  expect(result.summary.winRate).toBeNull();
+ });
+ it("unlocks a new signal when TP2 is reached even with zero TP2 allocation",()=>{
+  const data=bars([[100,101,99.5,100.5],[101,101.5,100.5,101],[102,102.5,101.5,102.2],[102.8,103.2,102.5,103],[103,103.5,102.8,103.2],[104,104.5,103.5,104.2]]);
+  const firstConfig={...config,targetAllocations:{tp1:0.5,tp2:0,tp3:0.5}};
+  const second={...candidate,id:"after-zero-allocation-tp2",signalIndex:3,stopLoss:100,targets:{tp1:104,tp2:105,tp3:106}};
+  const result=runBacktest(data,[candidate,second],firstConfig);
+  expect(result.trades.map(trade=>trade.id)).toEqual(["s1","after-zero-allocation-tp2"]);
+  expect(result.summary.rejectedCandidates).toBe(0);
+ });
 });
