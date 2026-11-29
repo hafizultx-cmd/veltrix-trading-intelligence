@@ -61,12 +61,15 @@ function isIncomingCandle(value: unknown): value is IncomingCandle {
   return typeof value.timeUtc === "string" &&
     Number.isFinite(Date.parse(value.timeUtc)) &&
     numeric.every(v => typeof v === "number" && Number.isFinite(v)) &&
+    [value.open, value.high, value.low, value.close].every(v => (v as number) > 0) &&
+    Number.isSafeInteger(value.tickVolume) &&
+    Number.isSafeInteger(value.spreadPoints) &&
     (value.tickVolume as number) >= 0 &&
     (value.spreadPoints as number) >= 0 &&
     (value.high as number) >= Math.max(value.open as number, value.close as number) &&
     (value.low as number) <= Math.min(value.open as number, value.close as number) &&
     (value.high as number) >= (value.low as number) &&
-    (value.isComplete === undefined || typeof value.isComplete === "boolean");
+    value.isComplete === true;
 }
 
 function authorised(request: NextRequest): boolean {
@@ -103,6 +106,10 @@ async function db<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export async function POST(request: NextRequest) {
+  const contentLength = Number(request.headers.get("content-length") ?? 0);
+  if (Number.isFinite(contentLength) && contentLength > 1_000_000) {
+    return NextResponse.json({ message: "Feed payload exceeds the 1 MB limit." }, { status: 413 });
+  }
   if (!authorised(request)) return NextResponse.json({ message: "Unauthorised feed publisher." }, { status: 401 });
   try {
     const raw: unknown = await request.json();
@@ -124,6 +131,18 @@ export async function POST(request: NextRequest) {
         (typeof body.lastCompletedCandleUtc !== "string" ||
          !Number.isFinite(Date.parse(body.lastCompletedCandleUtc)))) {
       return NextResponse.json({ message: "Invalid last completed candle timestamp." }, { status: 400 });
+    }
+    const nowMs = Date.now();
+    const timestamps = body.candles.map(c => Date.parse(c.timeUtc));
+    if (timestamps.some((time, index) =>
+      time > nowMs + 120_000 || (index > 0 && time <= timestamps[index - 1])
+    )) {
+      return NextResponse.json({
+        message: "Completed candle timestamps must be strictly chronological and cannot be in the future.",
+      }, { status: 400 });
+    }
+    if (body.lastTickUtc && Date.parse(body.lastTickUtc) > nowMs + 120_000) {
+      return NextResponse.json({ message: "Last tick timestamp is unexpectedly in the future." }, { status: 400 });
     }
 
     const rows = body.candles.map(c => ({
