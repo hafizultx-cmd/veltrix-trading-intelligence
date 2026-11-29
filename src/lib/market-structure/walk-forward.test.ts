@@ -1,8 +1,14 @@
 import {describe,expect,it} from "vitest";
 import {mapZoneAvailabilityToM5Index,runWalkForwardAnalysis,zoneAvailableAt} from "./walk-forward";
 import {detectSupportResistance} from "./support-resistance";
+import {analyzeMarketStructure} from "./market-structure";
 import type {PriceCandle} from "../indicators/moving-average";
 const flat=(start:number,count:number,step:number):PriceCandle[]=>Array.from({length:count},(_,i)=>({time:start+i*step,open:2000,high:2002,low:1998,close:2000}));
+const wave=(start:number,count:number,step:number,scale:number,period:number,offset=0):PriceCandle[]=>Array.from({length:count},(_,i)=>{
+ const close=2000+offset+i*scale*0.012+Math.sin(i*2*Math.PI/period)*scale;
+ const open=i===0?close:2000+offset+(i-1)*scale*0.012+Math.sin((i-1)*2*Math.PI/period)*scale;
+ return {time:start+i*step,open,high:Math.max(open,close)+scale*0.12,low:Math.min(open,close)-scale*0.12,close};
+});
 const config={
  instrumentPipSize:0.1,zoneBuffer:0.1,maxStopDistancePips:100,minimumRiskRewardTp1:0.5,
  supportResistance:{leftBars:2,rightBars:2,tolerance:1,minBarsBetweenTests:3,minRejectionDistance:0.5},
@@ -29,11 +35,16 @@ describe("runWalkForwardAnalysis",()=>{
   const result=runWalkForwardAnalysis({candles:{H1:flat(0,30,3600),M15:flat(0,120,900),M5:flat(0,360,300)},config});
   expect(result.candidates).toHaveLength(0);expect(result.skipped.length).toBeGreaterThan(0);
  });
- it("keeps earlier replay outputs unchanged when later M5 data is appended",()=>{
-  const base={H1:flat(0,30,3600),M15:flat(0,120,900),M5:flat(0,360,300)};
+ it("keeps historical replay decisions invariant when future non-flat candles are appended",()=>{
+  const base={H1:wave(0,60,3600,3,9),M15:wave(0,240,900,2,11),M5:wave(0,720,300,1.5,13)};
+  expect(analyzeMarketStructure(base.M5).swings.length).toBeGreaterThan(0);
   const first=runWalkForwardAnalysis({candles:base,config});
-  const future=flat(108000,20,300).map(c=>({...c,high:c.high+100,low:c.low-100}));
-  const second=runWalkForwardAnalysis({candles:{...base,M5:[...base.M5,...future]},config});
+  const future={
+   H1:wave(60*3600,8,3600,40,4,100),
+   M15:wave(240*900,32,900,35,5,-100),
+   M5:wave(720*300,80,300,50,6,150),
+  };
+  const second=runWalkForwardAnalysis({candles:{H1:[...base.H1,...future.H1],M15:[...base.M15,...future.M15],M5:[...base.M5,...future.M5]},config});
   expect(second.decisions.filter(x=>x.m5Index<base.M5.length)).toEqual(first.decisions);
   expect(second.candidates.filter(x=>x.signalIndex<base.M5.length)).toEqual(first.candidates);
   expect(second.skipped.filter(x=>x.m5Index<base.M5.length)).toEqual(first.skipped);
