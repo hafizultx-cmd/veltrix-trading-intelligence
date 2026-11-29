@@ -34,7 +34,17 @@ export function mapZoneAvailabilityToM5Index(m5:PriceCandle[],availableAtUtc:num
  if(!Number.isFinite(availableAtUtc))throw new Error("Zone availability timestamp must be finite.");
  return m5.findIndex(c=>c.time>=availableAtUtc);
 }
-/** Only an unbroken, currently active opposing zone may be used as a structural target.\n * Broken, flip-candidate, flipped, invalidated and expired zones are not treated\n * as untouched opposing barriers by this target-selection stage. */\nexport function getEligibleOpposingZones(\n contexts:Array<{zone:StructuralZone;lifecycle:string}>,direction:"buy"|"sell",\n):StructuralZone[] {\n const opposingSide=direction==="buy"?"resistance":"support";\n return contexts.filter(x=>x.lifecycle==="active"&&x.zone.side===opposingSide&&x.zone.strength!=="candidate")\n  .map(x=>x.zone);\n}\nexport function zoneAvailableAt(zone:StructuralZone,m15:PriceCandle[],rightBars:number):number|null {
+/** Only an unbroken, currently active opposing zone may be used as a structural target.
+ * Broken, flip-candidate, flipped, invalidated and expired zones are not treated
+ * as untouched opposing barriers by this target-selection stage. */
+export function getEligibleOpposingZones(
+ contexts:Array<{zone:StructuralZone;lifecycle:string}>,direction:"buy"|"sell",
+):StructuralZone[] {
+ const opposingSide=direction==="buy"?"resistance":"support";
+ return contexts.filter(x=>x.lifecycle==="active"&&x.zone.side===opposingSide&&x.zone.strength!=="candidate")
+  .map(x=>x.zone);
+}
+export function zoneAvailableAt(zone:StructuralZone,m15:PriceCandle[],rightBars:number):number|null {
  // A clustered zone's current bounds include every accepted pivot through lastTestIndex.
  // Do not replay earlier M5 candles against bounds that were only known after a later pivot.
  const confirmation=m15[zone.lastTestIndex+rightBars];
