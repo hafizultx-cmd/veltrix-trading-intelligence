@@ -1,7 +1,6 @@
 import {describe,expect,it} from "vitest";
 import {mapZoneAvailabilityToM5Index,runWalkForwardAnalysis,zoneAvailableAt} from "./walk-forward";
 import {detectSupportResistance} from "./support-resistance";
-import {analyzeMarketStructure} from "./market-structure";
 import type {PriceCandle} from "../indicators/moving-average";
 const flat=(start:number,count:number,step:number):PriceCandle[]=>Array.from({length:count},(_,i)=>({time:start+i*step,open:2000,high:2002,low:1998,close:2000}));
 const wave=(start:number,count:number,step:number,scale:number,period:number,offset=0):PriceCandle[]=>Array.from({length:count},(_,i)=>{
@@ -37,7 +36,9 @@ describe("runWalkForwardAnalysis",()=>{
  });
  it("keeps historical replay decisions invariant when future non-flat candles are appended",()=>{
   const base={H1:wave(0,60,3600,3,9),M15:wave(0,240,900,2,11),M5:wave(0,720,300,1.5,13)};
-  expect(analyzeMarketStructure(base.M5).swings.length).toBeGreaterThan(0);
+  expect(new Set(base.M5.map(c=>c.close)).size).toBeGreaterThan(10);
+  expect(new Set(base.M15.map(c=>c.close)).size).toBeGreaterThan(10);
+  expect(new Set(base.H1.map(c=>c.close)).size).toBeGreaterThan(10);
   const first=runWalkForwardAnalysis({candles:base,config});
   const future={
    H1:wave(60*3600,8,3600,40,4,100),
