@@ -42,9 +42,23 @@ export function buildTradePlan(input: TradePlanInput): TradePlan {
   const tp2Fallback = entry + sign * 35 * pipSize;
   const tp3Fallback = entry + sign * 50 * pipSize;
 
+  const zoneIds = new Set<string>();
+  for (const zone of input.opposingZones) {
+    if (!zone.id || zoneIds.has(zone.id)) {
+      throw new Error("Opposing zones must have unique, non-empty identifiers.");
+    }
+    zoneIds.add(zone.id);
+    if ((zone.side !== "support" && zone.side !== "resistance") ||
+        !["candidate", "observed", "strong", "established"].includes(zone.strength) ||
+        ![zone.lower, zone.upper, zone.center].every(Number.isFinite) ||
+        zone.lower <= 0 || zone.lower >= zone.upper ||
+        zone.center < zone.lower || zone.center > zone.upper) {
+      throw new Error("Opposing zone geometry and classification must be valid.");
+    }
+  }
   const zones = input.opposingZones
-    .filter(z => z.strength !== "candidate" && Number.isFinite(z.lower) && Number.isFinite(z.upper) && z.lower <= z.upper)
-    .filter(z => direction === "buy" ? z.side === "resistance" && z.upper > tp1 : z.side === "support" && z.lower < tp1)
+    .filter(z => z.strength === "strong" || z.strength === "established")
+    .filter(z => direction === "buy" ? z.side === "resistance" && z.lower > tp1 : z.side === "support" && z.upper < tp1)
     .sort((a,b) => direction === "buy" ? a.lower-b.lower : b.upper-a.upper);
 
   const beyond = (zone: StructuralZone, threshold: number) =>
