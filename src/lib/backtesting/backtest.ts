@@ -231,7 +231,7 @@ export function runBacktest(candles:PriceCandle[],candidates:BacktestCandidate[]
     "A stop gapped through at the candle open is filled from the worse executable opening price plus adverse slippage, not optimistically at the stop level.",
     "Target allocations are explicitly configured and must sum to 100%; no partial-exit allocation is assumed.",
     "Commission is supplied as round-turn pips per fully allocated trade; swap, financing, latency and market impact are not modeled.",
-    "Optional confirmed M5 swing-stop events activate at their declared candle open only after TP1 was reached on an earlier candle; stops can tighten but cannot reach or cross entry. The backtester does not derive swing events itself.",
+    "Confirmed M5 swing-stop events may be derived from right-bar-confirmed pivots; each event activates at the following candle open and only after TP1 was reached on an earlier candle. Stops must tighten and remain on the protective side of entry. The walk-forward layer may attach these events when explicitly configured.",
     "Only one pre-TP2 entry is allowed at a time; a new candidate may be considered from the candle where TP2 is reached while the TP3 runner remains open. Ambiguous outcomes halt subsequent candidates pending manual review.",
     "Unclosed or ambiguous remainder is not liquidated; previously realised partial exits remain in portfolio P&L and drawdown, but unresolved trades are excluded from decisive performance statistics.",
     "Reaching TP2 unlocks the next signal opportunity even when its configured allocation is zero; same-candle stop/target ambiguity still blocks later candidates.",
