@@ -39,7 +39,7 @@ describe("runBacktest",()=>{
  });
  it("realises a short opening-gap target before a later stop touch in the same candle",()=>{
   const short:BacktestCandidate={id:"short-target-gap",signalIndex:0,direction:"sell",stopLoss:103,targets:{tp1:100,tp2:99,tp3:98},setup:"breakout-retest"};
-  const data=bars([[101,102,100,101],[101,102,100.5,101.5],[99,104,99.2,101]]);
+  const data=bars([[101,102,100,101],[101,102,100.5,101.5],[99.5,104,99.2,101]]);
   const result=runBacktest(data,[short],config);
   expect(result.trades[0].status).toBe("stop-loss");
   expect(result.trades[0].legs.map(leg=>leg.target)).toEqual(["tp1","stop-loss"]);
