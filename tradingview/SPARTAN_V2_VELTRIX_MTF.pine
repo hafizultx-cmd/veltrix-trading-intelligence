@@ -277,9 +277,10 @@ if array.size(zTop) > 0
 
         // Detect tests and independent rejections.
         bool touches = high >= bot and low <= top
-        bool movedAwayResistance = close <= bot - reactionDist
-        bool movedAwaySupport = close >= top + reactionDist
-        bool freshTest = na(lastTest) or bar_index - lastTest > 1
+        // Count a new test only after price has approached again from the
+        // correct side of the zone; repeated adjacent touches are one test.
+        bool approachedFromValidSide = typ == 1 ? close[1] < bot - reactionDist : close[1] > top + reactionDist
+        bool freshTest = na(lastTest) or (bar_index - lastTest > 1 and approachedFromValidSide)
 
         if touches and freshTest
             array.set(zTests, i, array.get(zTests, i) + 1)
