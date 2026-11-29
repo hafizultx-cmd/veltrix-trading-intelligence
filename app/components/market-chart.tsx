@@ -83,6 +83,13 @@ export default function MarketChart({ timeframe, onFeedHealth, maEnabled, maPeri
         setFeedMessage("");
       } catch {
         if (active) {
+          onFeedHealth?.({
+            publisherConnected: false,
+            quoteFresh: false,
+            lastTickUtc: null,
+            lastCompletedCandleUtc: null,
+            lastSyncUtc: null,
+          });
           setCandles([]);
           setFeedMessage("Market data endpoint is unavailable. No sample candles are displayed.");
         }
