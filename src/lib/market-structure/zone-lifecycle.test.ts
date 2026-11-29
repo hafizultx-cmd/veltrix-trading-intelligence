@@ -50,6 +50,20 @@ describe("evaluateZoneLifecycle", () => {
     expect(result.statusIndex).toBe(5);
   });
 
+  it("refreshes zone age after a later interaction", () => {
+    const candles = bars([100, 100, 100, 100, 100, 100, 100], [100, 100, 100, 101, 101, 100, 100], [100, 100, 100, 100, 100, 100, 100]);
+    const result = evaluateZoneLifecycle(resistance, candles, 6, 2, { maxAgeBars: 2 });
+    expect(result.status).toBe("active");
+    expect(result.lastInteractionIndex).toBe(6);
+  });
+
+  it("clears a failed break candidate before counting a new sequence", () => {
+    const candles = bars([100, 102, 100, 102, 103]);
+    const result = evaluateZoneLifecycle(resistance, candles, 4, 2, { breakConfirmBars: 2 });
+    expect(result.status).toBe("broken");
+    expect(result.statusIndex).toBe(4);
+  });
+
   it("rejects invalid configuration and future zone availability", () => {
     const candles = bars([100, 100, 100]);
     expect(() => evaluateZoneLifecycle(resistance, candles, 2, 3)).toThrow(/availableFromIndex/);

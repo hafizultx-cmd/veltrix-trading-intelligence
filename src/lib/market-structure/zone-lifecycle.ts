@@ -33,14 +33,11 @@ const DEFAULTS: ZoneLifecycleConfig = {
 };
 
 /**
- * Evaluates a zone only through currentIndex. availableFromIndex must be the
- * first candle on which the caller knew the zone existed (after pivot
- * confirmation); pass that value from the detection pipeline to avoid
- * retrospective use of a zone before it was knowable.
- *
- * A resistance break can flip into support; a support break can flip into
- * resistance. These are price-action classifications, not evidence of resting
- * institutional orders or guaranteed future support/resistance.
+ * Evaluates a known zone chronologically through currentIndex only.
+ * availableFromIndex is the first candle on which the zone was knowable.
+ * A break requires consecutive closes beyond the far edge plus buffer.
+ * A flip requires a retest of the broken boundary followed by another
+ * confirming close. These are deterministic price classifications only.
  */
 export function evaluateZoneLifecycle(
   zone: StructuralZone,
@@ -56,8 +53,10 @@ export function evaluateZoneLifecycle(
   if (!Number.isInteger(availableFromIndex) || availableFromIndex < 0 || availableFromIndex > currentIndex) {
     throw new Error("availableFromIndex must be valid and no later than currentIndex.");
   }
-  if (!Number.isFinite(zone.lower) || !Number.isFinite(zone.upper) || zone.lower > zone.upper) {
-    throw new Error("Zone boundaries must be finite and lower must not exceed upper.");
+  if (!Number.isFinite(zone.lower) || !Number.isFinite(zone.upper) || zone.lower >= zone.upper ||
+      (zone.side !== "support" && zone.side !== "resistance") ||
+      !Number.isInteger(zone.lastTestIndex) || zone.lastTestIndex < 0 || zone.lastTestIndex > currentIndex) {
+    throw new Error("Zone boundaries, side and last test index must be valid.");
   }
   if (!Number.isFinite(config.breakBuffer) || config.breakBuffer < 0 ||
       !Number.isFinite(config.flipRetestTolerance) || config.flipRetestTolerance < 0 ||
@@ -67,10 +66,9 @@ export function evaluateZoneLifecycle(
   }
   for (let i = 0; i <= currentIndex; i++) {
     const candle = candles[i];
-    if (![candle.open, candle.high, candle.low, candle.close].every(Number.isFinite) ||
+    if (![candle.time, candle.open, candle.high, candle.low, candle.close].every(Number.isFinite) ||
         candle.high < Math.max(candle.open, candle.close) ||
-        candle.low > Math.min(candle.open, candle.close) ||
-        candle.high < candle.low) {
+        candle.low > Math.min(candle.open, candle.close) || candle.high < candle.low) {
       throw new Error("Candles must contain valid OHLC values.");
     }
     if (i > 0 && candle.time <= candles[i - 1].time) {
@@ -80,30 +78,34 @@ export function evaluateZoneLifecycle(
 
   let status: ZoneLifecycleStatus = "active";
   let statusIndex = availableFromIndex;
-  let lastInteractionIndex = zone.lastTestIndex;
+  let lastInteractionIndex = Math.max(zone.lastTestIndex, availableFromIndex);
   let breakDirection: "up" | "down" | null = null;
   let consecutiveBreakCloses = 0;
 
   for (let i = availableFromIndex; i <= currentIndex; i++) {
     const candle = candles[i];
+    const overlaps = candle.low <= zone.upper && candle.high >= zone.lower;
+
     if (status === "active" || status === "break_candidate") {
+      if (overlaps) lastInteractionIndex = i;
       const beyond = zone.side === "resistance"
         ? candle.close > zone.upper + config.breakBuffer
         : candle.close < zone.lower - config.breakBuffer;
-      consecutiveBreakCloses = beyond ? consecutiveBreakCloses + 1 : 0;
       if (beyond) {
+        consecutiveBreakCloses += 1;
         status = "break_candidate";
         statusIndex = i;
         breakDirection = zone.side === "resistance" ? "up" : "down";
       } else {
+        consecutiveBreakCloses = 0;
         status = "active";
+        breakDirection = null;
       }
       if (consecutiveBreakCloses >= config.breakConfirmBars) {
         status = "broken";
         statusIndex = i;
         lastInteractionIndex = i;
-      }
-      if (status === "active" && i - zone.lastTestIndex > config.maxAgeBars) {
+      } else if (status === "active" && i - lastInteractionIndex > config.maxAgeBars) {
         status = "expired";
         statusIndex = i;
         break;
@@ -113,11 +115,9 @@ export function evaluateZoneLifecycle(
 
     if (status === "broken") {
       const retestsFormerResistance = zone.side === "resistance" &&
-        candle.low <= zone.upper + config.flipRetestTolerance &&
-        candle.close > zone.upper;
+        candle.low <= zone.upper + config.flipRetestTolerance && candle.close > zone.upper;
       const retestsFormerSupport = zone.side === "support" &&
-        candle.high >= zone.lower - config.flipRetestTolerance &&
-        candle.close < zone.lower;
+        candle.high >= zone.lower - config.flipRetestTolerance && candle.close < zone.lower;
       if (retestsFormerResistance || retestsFormerSupport) {
         status = "flip_candidate";
         statusIndex = i;

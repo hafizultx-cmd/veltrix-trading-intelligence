@@ -36,7 +36,7 @@ describe("classifyMultiTimeframeAlignment", () => {
     expect(result.direction).toBeNull();
   });
 
-  it("requires all explicit checks before labelling a countertrend setup", () => {
+  it("never accepts caller-supplied booleans as countertrend evidence", () => {
     const base = {
       asOfUtc: 1_800_000_000,
       candles: {
@@ -48,12 +48,13 @@ describe("classifyMultiTimeframeAlignment", () => {
     const result = classifyMultiTimeframeAlignment({
       ...base,
       countertrend: {
-        h1ZoneEstablished: false,
+        h1ZoneEstablished: true,
         m15ReversalConfirmed: true,
         m5EntryConfirmed: true,
         riskChecksPassed: true,
       },
-    });
+    } as Parameters<typeof classifyMultiTimeframeAlignment>[0]);
     expect(result.grade).not.toBe("countertrend");
+    expect(result.grade).toBe("no-trade");
   });
 });

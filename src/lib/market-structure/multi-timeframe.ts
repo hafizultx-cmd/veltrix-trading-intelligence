@@ -9,7 +9,6 @@ const TIMEFRAME_SECONDS: Record<AnalysisTimeframe, number> = { M5:300, M15:900, 
 export interface MultiTimeframeInput {
   asOfUtc: number;
   candles: Record<AnalysisTimeframe, PriceCandle[]>;
-  countertrend?: { h1ZoneEstablished:boolean; m15ReversalConfirmed:boolean; m5EntryConfirmed:boolean; riskChecksPassed:boolean };
 }
 export interface TimeframeStructure { timeframe:AnalysisTimeframe; closedCandleCount:number; latestClosedCandleUtc:number|null; bias:MarketBias }
 export interface AlignmentResult { direction:TradeDirection|null; grade:AlignmentGrade; timeframes:Record<AnalysisTimeframe,TimeframeStructure>; rationale:string }
@@ -30,6 +29,12 @@ function structureFor(timeframe:AnalysisTimeframe,candles:PriceCandle[],asOfUtc:
   const closed=getClosedCandles(candles,timeframe,asOfUtc), result=analyzeMarketStructure(closed);
   return {timeframe,closedCandleCount:closed.length,latestClosedCandleUtc:closed.at(-1)?.time??null,bias:result.bias};
 }
+
+/**
+ * Classifies only directly measured timeframe structure. Countertrend approval
+ * is deliberately not accepted as caller-supplied booleans: it must be
+ * assembled later from audited H1 zone, M15 reversal, M5 setup and risk evidence.
+ */
 export function classifyMultiTimeframeAlignment(input:MultiTimeframeInput):AlignmentResult {
   const timeframes={
     H1:structureFor("H1",input.candles.H1,input.asOfUtc),
@@ -43,10 +48,5 @@ export function classifyMultiTimeframeAlignment(input:MultiTimeframeInput):Align
   const h1=direction(H1.bias),m15=direction(M15.bias),m5=direction(M5.bias);
   if(h1&&h1===m15&&m15===m5) return {direction:h1,grade:"A",timeframes,rationale:"H1, M15 and M5 structure are aligned."};
   if(m15&&m15===m5&&(!h1||h1===m15)) return {direction:m15,grade:"B",timeframes,rationale:"M15 and M5 structure align; H1 is ranging or aligned."};
-  if(h1&&m5&&h1!==m5){
-    const e=input.countertrend;
-    if(e?.h1ZoneEstablished&&e.m15ReversalConfirmed&&e.m5EntryConfirmed&&e.riskChecksPassed)
-      return {direction:m5,grade:"countertrend",timeframes,rationale:"Countertrend evidence flags are all confirmed at an established H1 zone."};
-  }
-  return {direction:null,grade:"no-trade",timeframes,rationale:"Timeframe structure is conflicting or lacks the required countertrend confirmations."};
+  return {direction:null,grade:"no-trade",timeframes,rationale:"Timeframe structure is conflicting; countertrend approval requires a separate evidence-validated decision stage."};
 }
