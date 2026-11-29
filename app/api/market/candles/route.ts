@@ -7,6 +7,56 @@ export const dynamic = "force-dynamic";
 const timeframes = new Set(["M1", "M5", "M15", "M30", "H1", "H4"]);
 const staleAfterMs = 90_000;
 
+interface IncomingCandle {
+  timeUtc: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  tickVolume: number;
+  spreadPoints: number;
+  isComplete?: boolean;
+}
+
+interface IngestBody {
+  symbol: string;
+  timeframe: string;
+  candles: IncomingCandle[];
+  lastTickUtc?: string | null;
+}
+
+interface FeedStatus {
+  symbol: string;
+  connected: boolean;
+  last_successful_sync_utc: string | null;
+}
+
+interface StoredCandle {
+  time_utc: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isIncomingCandle(value: unknown): value is IncomingCandle {
+  if (!isRecord(value)) return false;
+  const numeric = [value.open, value.high, value.low, value.close, value.tickVolume, value.spreadPoints];
+  return typeof value.timeUtc === "string" &&
+    Number.isFinite(Date.parse(value.timeUtc)) &&
+    numeric.every(v => typeof v === "number" && Number.isFinite(v)) &&
+    (value.tickVolume as number) >= 0 &&
+    (value.spreadPoints as number) >= 0 &&
+    (value.high as number) >= Math.max(value.open as number, value.close as number) &&
+    (value.low as number) <= Math.min(value.open as number, value.close as number) &&
+    (value.high as number) >= (value.low as number) &&
+    (value.isComplete === undefined || typeof value.isComplete === "boolean");
+}
+
 function authorised(request: NextRequest): boolean {
   const expected = process.env.VELTRIX_INGEST_TOKEN;
   const supplied = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
@@ -23,7 +73,7 @@ function supabaseConfig() {
   return { url: url.replace(/\/$/, ""), key };
 }
 
-async function db(path: string, init: RequestInit = {}) {
+async function db<T>(path: string, init: RequestInit = {}): Promise<T> {
   const config = supabaseConfig();
   if (!config) throw new Error("Market data storage is not configured.");
   const response = await fetch(`${config.url}/rest/v1/${path}`, {
@@ -37,51 +87,57 @@ async function db(path: string, init: RequestInit = {}) {
     cache: "no-store",
   });
   if (!response.ok) throw new Error(`Market data storage error (${response.status}).`);
-  return response.status === 204 ? null : response.json();
+  return (response.status === 204 ? null : response.json()) as Promise<T>;
 }
 
 export async function POST(request: NextRequest) {
   if (!authorised(request)) return NextResponse.json({ message: "Unauthorised feed publisher." }, { status: 401 });
   try {
-    const body = await request.json();
-    if (typeof body.symbol !== "string" || !body.symbol.toUpperCase().startsWith("XAUUSD")) {
+    const raw: unknown = await request.json();
+    if (!isRecord(raw)) return NextResponse.json({ message: "Invalid feed payload." }, { status: 400 });
+    const body = raw as unknown as IngestBody;
+    if (typeof body.symbol !== "string" || !/^XAUUSD[A-Z0-9._-]*$/i.test(body.symbol)) {
       return NextResponse.json({ message: "Only the configured XAUUSD instrument is accepted." }, { status: 400 });
     }
-    if (!timeframes.has(body.timeframe) || !Array.isArray(body.candles) || body.candles.length > 500) {
+    if (typeof body.timeframe !== "string" || !timeframes.has(body.timeframe) ||
+        !Array.isArray(body.candles) || body.candles.length > 500 ||
+        !body.candles.every(isIncomingCandle)) {
       return NextResponse.json({ message: "Invalid timeframe or candle batch." }, { status: 400 });
     }
-    const rows = body.candles.map((c: any) => {
-      const values = [c.timeUtc, c.open, c.high, c.low, c.close, c.tickVolume, c.spreadPoints];
-      if (!values.every((v: unknown) => v !== undefined && v !== null) ||
-          !Number.isFinite(Date.parse(c.timeUtc)) ||
-          ![c.open,c.high,c.low,c.close,c.tickVolume,c.spreadPoints].every(Number.isFinite) ||
-          c.high < Math.max(c.open,c.close) || c.low > Math.min(c.open,c.close) || c.high < c.low) {
-        throw new Error("Invalid candle record.");
-      }
-      return {
-        symbol: body.symbol,
-        timeframe: body.timeframe,
-        time_utc: new Date(c.timeUtc).toISOString(),
-        open: c.open, high: c.high, low: c.low, close: c.close,
-        tick_volume: c.tickVolume, spread_points: c.spreadPoints,
-        is_complete: c.isComplete === true,
-        received_at: new Date().toISOString(),
-      };
-    });
+    if (body.lastTickUtc !== undefined && body.lastTickUtc !== null &&
+        (typeof body.lastTickUtc !== "string" || !Number.isFinite(Date.parse(body.lastTickUtc)))) {
+      return NextResponse.json({ message: "Invalid last tick timestamp." }, { status: 400 });
+    }
+
+    const rows = body.candles.map(c => ({
+      symbol: body.symbol,
+      timeframe: body.timeframe,
+      time_utc: new Date(c.timeUtc).toISOString(),
+      open: c.open,
+      high: c.high,
+      low: c.low,
+      close: c.close,
+      tick_volume: c.tickVolume,
+      spread_points: c.spreadPoints,
+      is_complete: c.isComplete === true,
+      received_at: new Date().toISOString(),
+    }));
+
     if (!rows.length) return NextResponse.json({ accepted: 0 });
-    await db("market_candles?on_conflict=symbol,timeframe,time_utc", {
+    await db<null>("market_candles?on_conflict=symbol,timeframe,time_utc", {
       method: "POST",
       headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
       body: JSON.stringify(rows),
     });
-    await db("market_feed_status?on_conflict=symbol", {
+    const completedRows = rows.filter(row => row.is_complete);
+    await db<null>("market_feed_status?on_conflict=symbol", {
       method: "POST",
       headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
       body: JSON.stringify({
         symbol: body.symbol,
         connected: true,
         last_tick_utc: body.lastTickUtc ?? null,
-        last_completed_candle_utc: rows.filter((r: any) => r.is_complete).at(-1)?.time_utc ?? null,
+        last_completed_candle_utc: completedRows.at(-1)?.time_utc ?? null,
         last_successful_sync_utc: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       }),
@@ -94,26 +150,48 @@ export async function POST(request: NextRequest) {
 
 export async function GET(request: NextRequest) {
   const timeframe = request.nextUrl.searchParams.get("timeframe") ?? "M5";
-  if (!timeframes.has(timeframe)) return NextResponse.json({ connected: false, candles: [], message: "Unsupported timeframe." }, { status: 400 });
+  if (!timeframes.has(timeframe)) {
+    return NextResponse.json({ connected: false, candles: [], message: "Unsupported timeframe." }, { status: 400 });
+  }
   try {
     const requestedSymbol = request.nextUrl.searchParams.get("symbol");
+    if (requestedSymbol && !/^XAUUSD[A-Z0-9._-]*$/i.test(requestedSymbol)) {
+      return NextResponse.json({ connected: false, candles: [], message: "Invalid XAUUSD symbol." }, { status: 400 });
+    }
     const statusQuery = requestedSymbol
       ? `market_feed_status?symbol=eq.${encodeURIComponent(requestedSymbol)}&select=*&limit=1`
       : "market_feed_status?symbol=like.XAUUSD*&select=*&order=updated_at.desc&limit=1";
-    const statusRows = await db(statusQuery);
-    const status = statusRows?.[0];
+    const statusRows = await db<FeedStatus[]>(statusQuery);
+    const status = statusRows[0];
     const symbol = requestedSymbol ?? status?.symbol ?? "XAUUSD";
-    const stale = !status?.last_successful_sync_utc || Date.now() - Date.parse(status.last_successful_sync_utc) > staleAfterMs;
+    const stale = !status?.last_successful_sync_utc ||
+      Date.now() - Date.parse(status.last_successful_sync_utc) > staleAfterMs;
     if (!status?.connected || stale) {
-      return NextResponse.json({ connected: false, candles: [], message: stale ? "Market feed is stale or has not connected." : "Market feed is disconnected." }, { status: 503, headers: { "Cache-Control": "no-store" } });
+      return NextResponse.json({
+        connected: false,
+        candles: [],
+        message: stale ? "Market feed is stale or has not connected." : "Market feed is disconnected.",
+      }, { status: 503, headers: { "Cache-Control": "no-store" } });
     }
-    const candles = await db(`market_candles?symbol=eq.${encodeURIComponent(symbol)}&timeframe=eq.${timeframe}&is_complete=eq.true&select=time_utc,open,high,low,close&order=time_utc.asc&limit=500`);
+    const candles = await db<StoredCandle[]>(
+      `market_candles?symbol=eq.${encodeURIComponent(symbol)}&timeframe=eq.${timeframe}&is_complete=eq.true&select=time_utc,open,high,low,close&order=time_utc.asc&limit=500`,
+    );
     return NextResponse.json({
       connected: true,
-      candles: candles.map((c: any) => ({ time: Math.floor(Date.parse(c.time_utc) / 1000), open: c.open, high: c.high, low: c.low, close: c.close })),
+      candles: candles.map(c => ({
+        time: Math.floor(Date.parse(c.time_utc) / 1000),
+        open: c.open,
+        high: c.high,
+        low: c.low,
+        close: c.close,
+      })),
       lastSyncUtc: status.last_successful_sync_utc,
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
-    return NextResponse.json({ connected: false, candles: [], message: error instanceof Error ? error.message : "Market data unavailable." }, { status: 503, headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({
+      connected: false,
+      candles: [],
+      message: error instanceof Error ? error.message : "Market data unavailable.",
+    }, { status: 503, headers: { "Cache-Control": "no-store" } });
   }
 }
