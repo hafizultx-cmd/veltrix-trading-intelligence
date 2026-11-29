@@ -69,6 +69,7 @@ def publish_batch(api_url: str, token: str, symbol: str, timeframe: str,
         "symbol": symbol,
         "timeframe": timeframe,
         "lastTickUtc": last_tick_utc,
+        "lastCompletedCandleUtc": bars[-1]["timeUtc"] if bars else None,
         "candles": bars,
     }
     request = Request(
@@ -161,6 +162,8 @@ def main() -> int:
                         if int(datetime.fromisoformat(bar["timeUtc"]).timestamp()) > last_published.get(label, 0)
                     ]
                     if not unseen:
+                        if label == "M1":
+                            publish_batch(api_url, ingest_token, symbol, label, [], last_tick_utc)
                         continue
                     accepted = publish_batch(api_url, ingest_token, symbol, label, unseen, last_tick_utc)
                     last_published[label] = int(datetime.fromisoformat(unseen[-1]["timeUtc"]).timestamp())

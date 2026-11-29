@@ -23,6 +23,7 @@ interface IngestBody {
   timeframe: string;
   candles: IncomingCandle[];
   lastTickUtc?: string | null;
+  lastCompletedCandleUtc?: string | null;
 }
 
 interface FeedStatus {
@@ -108,6 +109,11 @@ export async function POST(request: NextRequest) {
         (typeof body.lastTickUtc !== "string" || !Number.isFinite(Date.parse(body.lastTickUtc)))) {
       return NextResponse.json({ message: "Invalid last tick timestamp." }, { status: 400 });
     }
+    if (body.lastCompletedCandleUtc !== undefined && body.lastCompletedCandleUtc !== null &&
+        (typeof body.lastCompletedCandleUtc !== "string" ||
+         !Number.isFinite(Date.parse(body.lastCompletedCandleUtc)))) {
+      return NextResponse.json({ message: "Invalid last completed candle timestamp." }, { status: 400 });
+    }
 
     const rows = body.candles.map(c => ({
       symbol: body.symbol,
@@ -123,12 +129,13 @@ export async function POST(request: NextRequest) {
       received_at: new Date().toISOString(),
     }));
 
-    if (!rows.length) return NextResponse.json({ accepted: 0 });
-    await db<null>("market_candles?on_conflict=symbol,timeframe,time_utc", {
-      method: "POST",
-      headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
-      body: JSON.stringify(rows),
-    });
+    if (rows.length) {
+      await db<null>("market_candles?on_conflict=symbol,timeframe,time_utc", {
+        method: "POST",
+        headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+        body: JSON.stringify(rows),
+      });
+    }
     const completedRows = rows.filter(row => row.is_complete);
     await db<null>("market_feed_status?on_conflict=symbol", {
       method: "POST",
@@ -137,12 +144,14 @@ export async function POST(request: NextRequest) {
         symbol: body.symbol,
         connected: true,
         last_tick_utc: body.lastTickUtc ?? null,
-        last_completed_candle_utc: completedRows.at(-1)?.time_utc ?? null,
+        last_completed_candle_utc: body.lastCompletedCandleUtc
+          ? new Date(body.lastCompletedCandleUtc).toISOString()
+          : completedRows.at(-1)?.time_utc ?? null,
         last_successful_sync_utc: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       }),
     });
-    return NextResponse.json({ accepted: rows.length });
+    return NextResponse.json({ accepted: rows.length, heartbeat: rows.length === 0 });
   } catch (error) {
     return NextResponse.json({ message: error instanceof Error ? error.message : "Feed ingest failed." }, { status: 400 });
   }
