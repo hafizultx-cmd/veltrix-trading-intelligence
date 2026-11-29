@@ -22,7 +22,8 @@ export interface SignalJournalState {
   status: JournalStatus;
   signalTimeUtc: number;
   entryTimeUtc: number | null;
-  entryPrice: number;
+  plannedEntryPrice: number;
+  entryPrice: number | null;
   stopLossInitial: number;
   stopLossCurrent: number;
   tp1: number;
@@ -60,14 +61,21 @@ function validateState(s: SignalJournalState): void {
     !["pending-entry", "open", "tp1", "tp2", "tp3", "stop-loss", "cancelled", "ambiguous", "resolved", "closed"].includes(s.status) ||
     !Number.isFinite(s.signalTimeUtc) ||
     (s.entryTimeUtc !== null && !Number.isFinite(s.entryTimeUtc)) ||
-    ![s.entryPrice, s.stopLossInitial, s.stopLossCurrent, s.tp1, s.tp2, s.tp3, s.pipSize].every(finitePositive)) {
+    ![s.plannedEntryPrice, s.stopLossInitial, s.stopLossCurrent, s.tp1, s.tp2, s.tp3, s.pipSize].every(finitePositive) ||
+    (s.entryPrice !== null && !finitePositive(s.entryPrice))) {
     throw new Error("Signal journal state contains invalid identity, status, timestamps or prices.");
   }
+  const referenceEntry = s.entryPrice ?? s.plannedEntryPrice;
   const ordered = s.direction === "buy"
-    ? s.stopLossInitial < s.entryPrice && s.stopLossCurrent < s.entryPrice &&
-      s.tp1 > s.entryPrice && s.tp2 > s.tp1 && s.tp3 > s.tp2
-    : s.stopLossInitial > s.entryPrice && s.stopLossCurrent > s.entryPrice &&
-      s.tp1 < s.entryPrice && s.tp2 < s.tp1 && s.tp3 < s.tp2;
+    ? s.stopLossInitial < referenceEntry && s.stopLossCurrent < referenceEntry &&
+      s.tp1 > referenceEntry && s.tp2 > s.tp1 && s.tp3 > s.tp2
+    : s.stopLossInitial > referenceEntry && s.stopLossCurrent > referenceEntry &&
+      s.tp1 < referenceEntry && s.tp2 < s.tp1 && s.tp3 < s.tp2;
+  const requiresFill = !["pending-entry", "cancelled"].includes(s.status);
+  if ((s.entryPrice === null) !== (s.entryTimeUtc === null) || (requiresFill && s.entryPrice === null) ||
+      (!requiresFill && s.entryPrice !== null)) {
+    throw new Error("Actual entry price and entry time must be recorded together and only after fill confirmation.");
+  }
   if (s.entryTimeUtc !== null && s.entryTimeUtc < s.signalTimeUtc) {
     throw new Error("Entry confirmation time cannot precede the signal time.");
   }
@@ -90,9 +98,9 @@ function validateState(s: SignalJournalState): void {
 }
 
 /** Creates a pending signal snapshot. Entry is not assumed until explicitly confirmed. */
-export function createJournalSignal(input: Omit<SignalJournalState, "status" | "entryTimeUtc" | "exitLegs" | "events">): SignalJournalState {
+export function createJournalSignal(input: Omit<SignalJournalState, "status" | "entryTimeUtc" | "entryPrice" | "exitLegs" | "events">): SignalJournalState {
   const state: SignalJournalState = {
-    ...input, status: "pending-entry", entryTimeUtc: null, exitLegs: [], events: [],
+    ...input, status: "pending-entry", entryTimeUtc: null, entryPrice: null, exitLegs: [], events: [],
   };
   validateState(state);
   return state;
@@ -141,7 +149,13 @@ export function applyJournalEvent(state: SignalJournalState, event: JournalEvent
       if (event.timeUtc < state.signalTimeUtc) {
         throw new Error("Entry confirmation time cannot precede the signal time.");
       }
-      next = { ...next, status: "open", entryPrice: event.price, entryTimeUtc: event.timeUtc };
+      {
+        const orderedFill = state.direction === "buy"
+          ? state.stopLossInitial < event.price && state.stopLossCurrent < event.price && event.price < state.tp1
+          : state.stopLossInitial > event.price && state.stopLossCurrent > event.price && event.price > state.tp1;
+        if (!orderedFill) throw new Error("Actual fill price invalidates the planned stop or TP1 ordering.");
+        next = { ...next, status: "open", entryPrice: event.price, entryTimeUtc: event.timeUtc };
+      }
       break;
     case "cancelled":
       if (state.status !== "pending-entry") throw new Error("Only a pending-entry signal can be cancelled before entry.");
@@ -206,7 +220,7 @@ export function summariseJournalSignal(state: SignalJournalState): JournalSummar
   const realisedAllocation = state.exitLegs.reduce((sum, leg) => sum + leg.allocation, 0);
   const realisedGrossPips = state.exitLegs.reduce((sum, leg) => sum + leg.grossPipsPerUnit * leg.allocation, 0);
   const realisedNetPips = state.exitLegs.reduce((sum, leg) => sum + leg.netPipsPerUnit * leg.allocation, 0);
-  const riskPips = Math.abs(state.entryPrice - state.stopLossInitial) / state.pipSize;
+  const riskPips = state.entryPrice === null ? null : Math.abs(state.entryPrice - state.stopLossInitial) / state.pipSize;
   const isClosed = ["tp3", "stop-loss", "resolved", "closed"].includes(state.status) && realisedAllocation >= 1 - 1e-8;
   const outcome = state.status === "cancelled" ? "cancelled"
     : state.status === "ambiguous" ? "ambiguous"
@@ -215,7 +229,7 @@ export function summariseJournalSignal(state: SignalJournalState): JournalSummar
   return {
     realisedAllocation, remainingAllocation: Math.max(0, 1 - realisedAllocation),
     realisedGrossPips, realisedNetPips,
-    realisedR: riskPips > 0 ? realisedNetPips / riskPips : null,
+    realisedR: riskPips !== null && riskPips > 0 ? realisedNetPips / riskPips : null,
     outcome,
   };
 }
