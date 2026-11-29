@@ -368,9 +368,6 @@ if enableBreakout and barstate.isconfirmed
         bool retestTouch = high >= breakoutBot and low <= breakoutTop
         bool bullishReject = breakoutDir == 1 and retestTouch and close > breakoutTop
         bool bearishReject = breakoutDir == -1 and retestTouch and close < breakoutBot
-        bool bullishFail = breakoutDir == 1 and close < breakoutBot
-        bool bearishFail = breakoutDir == -1 and close > breakoutTop
-
         if requireRetest
             if bullishReject or bearishReject
                 breakoutRetestConfirmed := true
@@ -534,14 +531,43 @@ sweepSellSignal := sweepSellSignal and mtfSellAllowed
 continuationSellSignal := continuationSellSignal and mtfSellAllowed
 
 // ----------------------------- Signal presentation -------------------------
-plotshape(showSignals and breakoutSignalBuy, title="SPARTAN Breakout BUY", text="⚔ BUY\nBO-RT", style=shape.labelup, location=location.belowbar, color=color.new(color.lime, 0), textcolor=color.black, size=size.tiny)
-plotshape(showSignals and breakoutSignalSell, title="SPARTAN Breakout SELL", text="⚔ SELL\nBO-RT", style=shape.labeldown, location=location.abovebar, color=color.new(color.red, 0), textcolor=color.white, size=size.tiny)
-plotshape(showSignals and rangeBuySignal, title="SPARTAN Range BUY", text="⚔ BUY\nRANGE", style=shape.labelup, location=location.belowbar, color=color.new(color.aqua, 0), textcolor=color.black, size=size.tiny)
-plotshape(showSignals and rangeSellSignal, title="SPARTAN Range SELL", text="⚔ SELL\nRANGE", style=shape.labeldown, location=location.abovebar, color=color.new(color.orange, 0), textcolor=color.black, size=size.tiny)
-plotshape(showSignals and sweepBuySignal, title="VELTRIX Sweep BUY", text="SWEEP\nBUY", style=shape.labelup, location=location.belowbar, color=color.new(color.aqua, 0), textcolor=color.black, size=size.tiny)
-plotshape(showSignals and sweepSellSignal, title="VELTRIX Sweep SELL", text="SWEEP\nSELL", style=shape.labeldown, location=location.abovebar, color=color.new(color.orange, 0), textcolor=color.black, size=size.tiny)
-plotshape(showSignals and continuationBuySignal, title="VELTRIX Continuation BUY", text="CONT\nBUY", style=shape.labelup, location=location.belowbar, color=color.new(color.green, 0), textcolor=color.white, size=size.tiny)
-plotshape(showSignals and continuationSellSignal, title="VELTRIX Continuation SELL", text="CONT\nSELL", style=shape.labeldown, location=location.abovebar, color=color.new(color.maroon, 0), textcolor=color.white, size=size.tiny)
+// Compact markers carry a tooltip with setup, zone evidence and MTF alignment.
+f_signalTooltip(_setup, _zoneIndex, _isBuy) =>
+    string zoneDetails = "Zone: unavailable"
+    if not na(_zoneIndex) and _zoneIndex >= 0 and _zoneIndex < array.size(zTop)
+        float zoneHigh = array.get(zTop, _zoneIndex)
+        float zoneLow = array.get(zBot, _zoneIndex)
+        int zoneRejects = array.get(zRejects, _zoneIndex)
+        int zoneTests = array.get(zTests, _zoneIndex)
+        zoneDetails := "Zone: " + str.tostring(zoneLow, format.mintick) + " – " + str.tostring(zoneHigh, format.mintick) +
+             "\nTests: " + str.tostring(zoneTests) + " | Rejections: " + str.tostring(zoneRejects)
+    string biasDetails = "H1 / M15 / M5: " +
+         (h1Bias == 1 ? "BULL" : h1Bias == -1 ? "BEAR" : "NEUTRAL") + " / " +
+         (m15Bias == 1 ? "BULL" : m15Bias == -1 ? "BEAR" : "NEUTRAL") + " / " +
+         (m5Bias == 1 ? "BULL" : m5Bias == -1 ? "BEAR" : "NEUTRAL")
+    "SPARTAN V2 " + (_isBuy ? "BUY" : "SELL") +
+         "\nSetup: " + _setup +
+         "\n" + zoneDetails +
+         "\n" + biasDetails +
+         "\nConfirmed on candle close."
+
+if showSignals and barstate.isconfirmed
+    if breakoutSignalBuy
+        label.new(bar_index, low, "⚔ BUY\nBO-RT", style=label.style_label_up, color=color.new(color.lime, 0), textcolor=color.black, size=size.tiny, tooltip=f_signalTooltip("Breakout + retest", breakoutSignalZone, true))
+    if breakoutSignalSell
+        label.new(bar_index, high, "⚔ SELL\nBO-RT", style=label.style_label_down, color=color.new(color.red, 0), textcolor=color.white, size=size.tiny, tooltip=f_signalTooltip("Breakout + retest", breakoutSignalZone, false))
+    if rangeBuySignal
+        label.new(bar_index, low, "⚔ BUY\nRANGE", style=label.style_label_up, color=color.new(color.aqua, 0), textcolor=color.black, size=size.tiny, tooltip=f_signalTooltip("Established-zone reversal", rangeBuyZone, true))
+    if rangeSellSignal
+        label.new(bar_index, high, "⚔ SELL\nRANGE", style=label.style_label_down, color=color.new(color.orange, 0), textcolor=color.black, size=size.tiny, tooltip=f_signalTooltip("Established-zone reversal", rangeSellZone, false))
+    if sweepBuySignal
+        label.new(bar_index, low, "SWEEP\nBUY", style=label.style_label_up, color=color.new(color.aqua, 0), textcolor=color.black, size=size.tiny, tooltip=f_signalTooltip("Liquidity sweep + reclaim", sweepBuyZone, true))
+    if sweepSellSignal
+        label.new(bar_index, high, "SWEEP\nSELL", style=label.style_label_down, color=color.new(color.orange, 0), textcolor=color.black, size=size.tiny, tooltip=f_signalTooltip("Liquidity sweep + reclaim", sweepSellZone, false))
+    if continuationBuySignal
+        label.new(bar_index, low, "CONT\nBUY", style=label.style_label_up, color=color.new(color.green, 0), textcolor=color.white, size=size.tiny, tooltip=f_signalTooltip("Breakout continuation", continuationBuyZone, true))
+    if continuationSellSignal
+        label.new(bar_index, high, "CONT\nSELL", style=label.style_label_down, color=color.new(color.maroon, 0), textcolor=color.white, size=size.tiny, tooltip=f_signalTooltip("Breakout continuation", continuationSellZone, false))
 
 // ----------------------------- Trade information labels --------------------
 f_showTradeLabel(_title, _entry, _sl, _tp1, _tp2, _tp3, _zoneTop, _zoneBot, _zoneIndex, _isBuy) =>
