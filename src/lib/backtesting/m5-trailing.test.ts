@@ -24,7 +24,8 @@ describe("deriveM5TrailingStops",()=>{
   const candidate={signalIndex:0,direction:"buy" as const,stopLoss:7};
   const config={leftBars:1,rightBars:2,buffer:0.1};
   const first=deriveM5TrailingStops(base,candidate,config);
-  const extended=deriveM5TrailingStops([...base,...future],candidate,config);
+  const futureAfterBase=future.map(c=>({...c,time:c.time+base.length*300}));
+  const extended=deriveM5TrailingStops([...base,...futureAfterBase],candidate,config);
   expect(extended.filter(x=>x.effectiveFromIndex<base.length)).toEqual(first);
  });
  it("rejects invalid pivot configuration and unordered candles",()=>{
