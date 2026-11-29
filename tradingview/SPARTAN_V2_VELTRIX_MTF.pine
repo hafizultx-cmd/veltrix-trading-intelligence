@@ -11,7 +11,7 @@ indicator("SPARTAN V2 — XAUUSD MTF Price Action", shorttitle="SPARTAN V2", ove
 
 // ----------------------------- Inputs --------------------------------------
 groupSR = "M15 Structural Zone Engine"
-useVisible = input.bool(true, "Process only visible chart history", group=groupSR, tooltip="When enabled, zones are created from the leftmost visible bar toward the current bar. TradingView re-runs the script when the visible range changes.")
+useVisible = input.bool(false, "Process only visible chart history", group=groupSR, tooltip="Off by default for consistent zones and signals regardless of chart zoom. Enable only if you intentionally want calculations limited to the visible history.")
 pivotLeft = input.int(2, "Pivot bars left", minval=1, maxval=10, group=groupSR)
 pivotRight = input.int(2, "Pivot bars right", minval=1, maxval=10, group=groupSR)
 zoneWidthPips = input.float(10.0, "Zone width (pips)", minval=0.1, step=0.1, group=groupSR)
