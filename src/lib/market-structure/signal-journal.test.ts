@@ -45,9 +45,17 @@ describe("signal journal lifecycle",()=>{
     expect(applyJournalEvent(s,{type:"stop-trail",timeUtc:121,newStop:1998}).stopLossCurrent).toBe(1998);
     expect(()=>applyJournalEvent(s,{type:"stop-trail",timeUtc:122,newStop:2000})).toThrow(/below entry/);
   });
-  it("does not classify partial realised profit as a closed win",()=>{
+  it("does not classify a fully allocated TP1 as a closed trade",()=>{
     let s=entry(base());
-    s=applyJournalEvent(s,{type:"tp1",timeUtc:120,price:2002,allocation:0.2,grossPipsPerUnit:20,netPipsPerUnit:20});
+    s=applyJournalEvent(s,{type:"tp1",timeUtc:120,price:2002,allocation:1,grossPipsPerUnit:20,netPipsPerUnit:20});
     expect(summariseJournalSignal(s).outcome).toBe("open");
+  });
+  it("requires an ambiguous outcome to be manually resolved with full realised accounting",()=>{
+    let s=entry(base());
+    s=applyJournalEvent(s,{type:"ambiguous",timeUtc:120});
+    expect(()=>applyJournalEvent(s,{type:"manual-resolution",timeUtc:130,resolution:"win"})).toThrow(/explicit allocation/);
+    s=applyJournalEvent(s,{type:"manual-resolution",timeUtc:130,resolution:"break-even",price:2000,allocation:1,grossPipsPerUnit:0,netPipsPerUnit:0});
+    expect(s.status).toBe("resolved");
+    expect(summariseJournalSignal(s).outcome).toBe("break-even");
   });
 });

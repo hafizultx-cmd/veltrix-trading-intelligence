@@ -2,14 +2,14 @@ import type { TradeDirection } from "./entry-setups";
 
 export type JournalStatus =
   | "pending-entry" | "open" | "tp1" | "tp2" | "tp3"
-  | "stop-loss" | "cancelled" | "ambiguous";
+  | "stop-loss" | "cancelled" | "ambiguous" | "resolved";
 export type JournalEventType =
   | "created" | "entry-confirmed" | "tp1" | "tp2" | "tp3"
   | "stop-loss" | "stop-trail" | "cancelled" | "ambiguous"
   | "manual-resolution";
 
 export interface JournalExitLeg {
-  eventType: "tp1" | "tp2" | "tp3" | "stop-loss";
+  eventType: "tp1" | "tp2" | "tp3" | "stop-loss" | "manual-resolution";
   allocation: number;
   exitPrice: number;
   grossPipsPerUnit: number;
@@ -57,7 +57,7 @@ function finitePositive(value: number): boolean {
 }
 function validateState(s: SignalJournalState): void {
   if (!s.id || !["buy", "sell"].includes(s.direction) ||
-    !["pending-entry", "open", "tp1", "tp2", "tp3", "stop-loss", "cancelled", "ambiguous"].includes(s.status) ||
+    !["pending-entry", "open", "tp1", "tp2", "tp3", "stop-loss", "cancelled", "ambiguous", "resolved"].includes(s.status) ||
     !Number.isFinite(s.signalTimeUtc) ||
     (s.entryTimeUtc !== null && !Number.isFinite(s.entryTimeUtc)) ||
     ![s.entryPrice, s.stopLossInitial, s.stopLossCurrent, s.tp1, s.tp2, s.tp3, s.pipSize].every(finitePositive)) {
@@ -97,7 +97,7 @@ export function applyJournalEvent(state: SignalJournalState, event: JournalEvent
   }
   const previous = state.events.at(-1);
   if (previous && event.timeUtc < previous.timeUtc) throw new Error("Journal events must be chronological.");
-  if (["tp3", "stop-loss", "cancelled", "ambiguous"].includes(state.status)) {
+  if (["tp3", "stop-loss", "cancelled", "resolved"].includes(state.status) || (state.status === "ambiguous" && event.type !== "manual-resolution")) {
     throw new Error("Terminal signal state cannot accept further lifecycle events.");
   }
 
@@ -159,11 +159,20 @@ export function applyJournalEvent(state: SignalJournalState, event: JournalEvent
     case "ambiguous":
       next.status = "ambiguous";
       break;
-    case "manual-resolution":
+    case "manual-resolution": {
       if (state.status !== "ambiguous" || !event.resolution)
         throw new Error("Manual resolution requires an ambiguous signal and a declared outcome.");
-      next.status = event.resolution === "win" ? "tp3" : event.resolution === "loss" ? "stop-loss" : "tp2";
+      addExit("manual-resolution");
+      const total = next.exitLegs.reduce((sum, leg) => sum + leg.allocation, 0);
+      if (Math.abs(total - 1) > 1e-8)
+        throw new Error("Manual resolution must account for the entire remaining allocation.");
+      const net = next.exitLegs.reduce((sum, leg) => sum + leg.netPipsPerUnit * leg.allocation, 0);
+      const calculated = net > 1e-8 ? "win" : net < -1e-8 ? "loss" : "break-even";
+      if (calculated !== event.resolution)
+        throw new Error("Declared manual outcome does not match the realised net result.");
+      next.status = "resolved";
       break;
+    }
   }
   validateState(next);
   return next;
@@ -175,9 +184,10 @@ export function summariseJournalSignal(state: SignalJournalState): JournalSummar
   const realisedGrossPips = state.exitLegs.reduce((sum, leg) => sum + leg.grossPipsPerUnit * leg.allocation, 0);
   const realisedNetPips = state.exitLegs.reduce((sum, leg) => sum + leg.netPipsPerUnit * leg.allocation, 0);
   const riskPips = Math.abs(state.entryPrice - state.stopLossInitial) / state.pipSize;
+  const isClosed = ["tp3", "stop-loss", "resolved"].includes(state.status) && realisedAllocation >= 1 - 1e-8;
   const outcome = state.status === "cancelled" ? "cancelled"
     : state.status === "ambiguous" ? "ambiguous"
-    : state.status === "open" || state.status === "pending-entry" || realisedAllocation < 1 - 1e-8 ? "open"
+    : !isClosed ? "open"
     : realisedNetPips > 1e-8 ? "win" : realisedNetPips < -1e-8 ? "loss" : "break-even";
   return {
     realisedAllocation, remainingAllocation: Math.max(0, 1 - realisedAllocation),

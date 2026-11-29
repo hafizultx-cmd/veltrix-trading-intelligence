@@ -1,0 +1,631 @@
+//@version=6
+indicator("SPARTAN V2 — XAUUSD MTF Price Action", shorttitle="SPARTAN V2", overlay=true, max_boxes_count=100, max_labels_count=200, max_lines_count=100)
+
+// ============================================================================
+// VELTRIX / SPARTAN V2
+// H1 context + M15 structure + M5 execution. Naked price action only.
+// Confirmed-bar signals; no moving-average/oscillator entry filters.
+// Apply on XAUUSD M5. Zones are sourced from confirmed M15 pivots.
+// Pine Editor compilation and visual validation are still required on the target feed.
+// ============================================================================
+
+// ----------------------------- Inputs --------------------------------------
+groupSR = "M15 Structural Zone Engine"
+useVisible = input.bool(true, "Process only visible chart history", group=groupSR, tooltip="When enabled, zones are created from the leftmost visible bar toward the current bar. TradingView re-runs the script when the visible range changes.")
+pivotLeft = input.int(2, "Pivot bars left", minval=1, maxval=10, group=groupSR)
+pivotRight = input.int(2, "Pivot bars right", minval=1, maxval=10, group=groupSR)
+zoneWidthPips = input.float(10.0, "Zone width (pips)", minval=0.1, step=0.1, group=groupSR)
+mergeTolerancePips = input.float(12.0, "Zone merge tolerance (pips)", minval=0.1, step=0.1, group=groupSR)
+reactionDistancePips = input.float(15.0, "Minimum reaction distance (pips)", minval=0.1, step=0.1, group=groupSR)
+majorMovePips = input.float(30.0, "Major swing displacement (pips)", minval=1.0, step=1.0, group=groupSR)
+majorLookback = input.int(12, "Major swing measurement bars", minval=3, maxval=50, group=groupSR)
+minStrongRejections = input.int(2, "Rejections for strong zone", minval=1, maxval=5, group=groupSR)
+maxZones = input.int(40, "Maximum stored zones", minval=10, maxval=80, group=groupSR)
+originMultiplier = input.float(2.0, "Displacement/origin range multiplier", minval=1.2, step=0.1, group=groupSR)
+showMinor = input.bool(true, "Show minor zones", group=groupSR)
+showLabels = input.bool(true, "Show zone labels", group=groupSR)
+
+// Pip handling. XAUUSD broker digit conventions differ, so do not assume one Point = one pip.
+groupPip = "Pip Definition"
+pipSize = input.float(0.10, "Price value per pip", minval=0.00001, step=0.01, group=groupPip, tooltip="Set this for your XAUUSD feed. Example: if 1 pip is 0.10 in price, use 0.10.")
+
+// ----------------------------- Breakout ------------------------------------
+groupBO = "M5 Breakout / Retest"
+enableBreakout = input.bool(true, "Enable breakout setup", group=groupBO)
+requireCloseBeyondZone = input.bool(true, "Candle 1 must close beyond zone", group=groupBO)
+requireRetest = input.bool(true, "Require Candle 2 retest + rejection", group=groupBO)
+breakoutBufferPips = input.float(0.0, "Breakout buffer (pips)", minval=0.0, step=0.1, group=groupBO)
+
+// ----------------------------- Range ---------------------------------------
+groupRange = "Established Zone Reversal"
+enableRange = input.bool(true, "Enable range setup", group=groupRange)
+rangeEdgePips = input.float(8.0, "Range entry distance from zone (pips)", minval=0.1, step=0.1, group=groupRange)
+
+// ----------------------------- Risk / Target -------------------------------
+groupRisk = "Risk / Target"
+preferredSLPips = input.float(50.0, "Preferred SL reference (pips)", minval=1.0, step=1.0, group=groupRisk)
+slBufferPips = input.float(2.0, "Structural SL buffer (pips)", minval=0.0, step=0.1, group=groupRisk)
+minimumTPPips = input.float(50.0, "Minimum TP distance (pips)", minval=1.0, step=1.0, group=groupRisk)
+minimumRR = input.float(1.0, "Minimum displayed R:R", minval=0.1, step=0.1, group=groupRisk)
+
+// ----------------------------- Display -------------------------------------
+groupDisplay = "Display"
+showPDLevels = input.bool(true, "Show Previous Day High/Low", group=groupDisplay)
+showSignals = input.bool(true, "Show entry signals", group=groupDisplay)
+showTradeLevels = input.bool(true, "Show Entry / SL / TP labels", group=groupDisplay)
+showConfluence = input.bool(true, "Show confluence details in labels", group=groupDisplay)
+
+// ----------------------------- VELTRIX MTF filter ---------------------------
+groupMTF = "VELTRIX Multi-Timeframe Filter"
+useMTF = input.bool(true, "Require H1 / M15 / M5 alignment", group=groupMTF)
+showSweepSignals = input.bool(true, "Enable liquidity sweep + reclaim", group=groupMTF)
+showContinuationSignals = input.bool(true, "Enable breakout continuation", group=groupMTF)
+sweepPenetrationPips = input.float(2.0, "Sweep penetration (pips)", minval=0.1, step=0.1, group=groupMTF)
+rejectionCloseFraction = input.float(0.65, "Rejection close fraction", minval=0.50, maxval=0.95, step=0.05, group=groupMTF)
+
+// ----------------------------- Confirmed MTF structure ----------------------
+// A timeframe bias changes only after a confirmed swing is broken by a candle close.
+f_structureBias() =>
+    float pivotHigh = ta.pivothigh(high, pivotLeft, pivotRight)
+    float pivotLow = ta.pivotlow(low, pivotLeft, pivotRight)
+    float lastHigh = ta.valuewhen(not na(pivotHigh), pivotHigh, 0)
+    float lastLow = ta.valuewhen(not na(pivotLow), pivotLow, 0)
+    var int bias = 0
+    if not na(lastHigh) and close > lastHigh
+        bias := 1
+    else if not na(lastLow) and close < lastLow
+        bias := -1
+    bias
+
+// Previous completed H1/M15 bar is used, avoiding a developing HTF candle.
+h1Bias = request.security(syminfo.tickerid, "60", f_structureBias()[1], lookahead=barmerge.lookahead_on)
+m15Bias = request.security(syminfo.tickerid, "15", f_structureBias()[1], lookahead=barmerge.lookahead_on)
+m5Bias = f_structureBias()
+mtfBuyA = h1Bias == 1 and m15Bias == 1 and m5Bias == 1
+mtfSellA = h1Bias == -1 and m15Bias == -1 and m5Bias == -1
+mtfBuyB = m15Bias == 1 and m5Bias == 1 and (h1Bias == 0 or h1Bias == 1)
+mtfSellB = m15Bias == -1 and m5Bias == -1 and (h1Bias == 0 or h1Bias == -1)
+mtfBuyAllowed = not useMTF or mtfBuyA or mtfBuyB
+mtfSellAllowed = not useMTF or mtfSellA or mtfSellB
+mtfBuyGrade = mtfBuyA ? "A" : mtfBuyB ? "B" : "—"
+mtfSellGrade = mtfSellA ? "A" : mtfSellB ? "B" : "—"
+
+// ----------------------------- Derived values ------------------------------
+zoneHalf = zoneWidthPips * pipSize * 0.5
+mergeTol = mergeTolerancePips * pipSize
+reactionDist = reactionDistancePips * pipSize
+majorMove = majorMovePips * pipSize
+breakBuffer = breakoutBufferPips * pipSize
+rangeEdge = rangeEdgePips * pipSize
+preferredSL = preferredSLPips * pipSize
+slBuffer = slBufferPips * pipSize
+minimumTP = minimumTPPips * pipSize
+
+inVisible = not useVisible or (time >= chart.left_visible_bar_time and time <= chart.right_visible_bar_time)
+
+// ----------------------------- Persistent zone arrays ----------------------
+var array<float> zTop = array.new<float>()
+var array<float> zBot = array.new<float>()
+var array<int> zType = array.new<int>()          // 1 = resistance, -1 = support
+var array<int> zStrength = array.new<int>()      // 0 candidate, 1 observed, 2 strong, 3 established
+var array<int> zRejects = array.new<int>()
+var array<int> zTests = array.new<int>()
+var array<int> zLastTestBar = array.new<int>()
+var array<int> zLastRejectedTestBar = array.new<int>()
+var array<int> zCreatedBar = array.new<int>()
+var array<bool> zSwing = array.new<bool>()
+var array<bool> zOrigin = array.new<bool>()
+var array<bool> zPDH = array.new<bool>()
+var array<bool> zPDL = array.new<bool>()
+var array<bool> zBroken = array.new<bool>()
+var array<box> zBox = array.new<box>()
+
+// Remove all zone objects when visible range changes because TradingView re-executes the script.
+if barstate.isfirst
+    array.clear(zTop)
+    array.clear(zBot)
+    array.clear(zType)
+    array.clear(zStrength)
+    array.clear(zRejects)
+    array.clear(zTests)
+    array.clear(zLastTestBar)
+    array.clear(zLastRejectedTestBar)
+    array.clear(zCreatedBar)
+    array.clear(zSwing)
+    array.clear(zOrigin)
+    array.clear(zPDH)
+    array.clear(zPDL)
+    array.clear(zBroken)
+    array.clear(zBox)
+
+f_confluence(_i) =>
+    int score = 0
+    score += array.get(zSwing, _i) ? 1 : 0
+    score += array.get(zRejects, _i) >= minStrongRejections ? 1 : 0
+    score += array.get(zOrigin, _i) ? 1 : 0
+    score += (array.get(zPDH, _i) or array.get(zPDL, _i)) ? 1 : 0
+    score
+
+f_isStrong(_i) =>
+    array.get(zRejects, _i) >= minStrongRejections
+
+f_zoneExistsNear(_price, _type) =>
+    bool found = false
+    if array.size(zTop) > 0
+        for j = 0 to array.size(zTop) - 1
+            if array.get(zType, j) == _type
+                float mid = (array.get(zTop, j) + array.get(zBot, j)) * 0.5
+                if math.abs(mid - _price) <= mergeTol
+                    found := true
+                    break
+    found
+
+// ----------------------------- Zone creation helper ------------------------
+// Returns nothing; arrays are mutated in place.
+f_add_or_merge_zone(_price, _type, _isSwing, _isOrigin, _isPDH, _isPDL) =>
+    bool merged = false
+    if array.size(zTop) > 0
+        for j = 0 to array.size(zTop) - 1
+            if array.get(zType, j) == _type
+                float oldMid = (array.get(zTop, j) + array.get(zBot, j)) * 0.5
+                if math.abs(oldMid - _price) <= mergeTol or (_price <= array.get(zTop, j) and _price >= array.get(zBot, j))
+                    array.set(zTop, j, math.max(array.get(zTop, j), _price + zoneHalf))
+                    array.set(zBot, j, math.min(array.get(zBot, j), _price - zoneHalf))
+                    array.set(zSwing, j, array.get(zSwing, j) or _isSwing)
+                    array.set(zOrigin, j, array.get(zOrigin, j) or _isOrigin)
+                    array.set(zPDH, j, array.get(zPDH, j) or _isPDH)
+                    array.set(zPDL, j, array.get(zPDL, j) or _isPDL)
+                    merged := true
+                    break
+    if not merged
+        box b = box.new(left=bar_index, top=_price + zoneHalf, right=bar_index, bottom=_price - zoneHalf, border_color=_type == 1 ? color.red : color.lime, border_width=1, bgcolor=_type == 1 ? color.new(color.red, 90) : color.new(color.lime, 90))
+        array.push(zTop, _price + zoneHalf)
+        array.push(zBot, _price - zoneHalf)
+        array.push(zType, _type)
+        array.push(zStrength, 0)
+        array.push(zRejects, 0)
+        array.push(zTests, 0)
+        array.push(zLastTestBar, na)
+        array.push(zLastRejectedTestBar, na)
+        array.push(zCreatedBar, bar_index)
+        array.push(zSwing, _isSwing)
+        array.push(zOrigin, _isOrigin)
+        array.push(zPDH, _isPDH)
+        array.push(zPDL, _isPDL)
+        array.push(zBroken, false)
+        array.push(zBox, b)
+        if array.size(zTop) > maxZones
+            box oldBox = array.shift(zBox)
+            box.delete(oldBox)
+            array.shift(zTop)
+            array.shift(zBot)
+            array.shift(zType)
+            array.shift(zStrength)
+            array.shift(zRejects)
+            array.shift(zTests)
+            array.shift(zLastTestBar)
+            array.shift(zLastRejectedTestBar)
+            array.shift(zCreatedBar)
+            array.shift(zSwing)
+            array.shift(zOrigin)
+            array.shift(zPDH)
+            array.shift(zPDL)
+            array.shift(zBroken)
+
+// ----------------------------- Previous day levels -------------------------
+pdh = request.security(syminfo.tickerid, "D", high[1], lookahead=barmerge.lookahead_on)
+pdl = request.security(syminfo.tickerid, "D", low[1], lookahead=barmerge.lookahead_on)
+newDay = ta.change(time("D")) != 0
+
+if newDay and inVisible
+    f_add_or_merge_zone(pdh, 1, false, false, true, false)
+    f_add_or_merge_zone(pdl, -1, false, false, false, true)
+
+plot(showPDLevels ? pdh : na, title="Previous Day High", color=color.new(color.red, 35), linewidth=1, style=plot.style_linebr)
+plot(showPDLevels ? pdl : na, title="Previous Day Low", color=color.new(color.lime, 35), linewidth=1, style=plot.style_linebr)
+
+// ----------------------------- Confirmed swings ----------------------------
+// Structural pivots are sourced from completed M15 bars, then mapped onto M5.
+[m15PivotHigh, m15PivotLow, m15PivotHighTime, m15PivotLowTime] = request.security(
+     syminfo.tickerid, "15",
+     [ta.pivothigh(high, pivotLeft, pivotRight)[1], ta.pivotlow(low, pivotLeft, pivotRight)[1],
+      not na(ta.pivothigh(high, pivotLeft, pivotRight)[1]) ? time[pivotRight + 1] : na,
+      not na(ta.pivotlow(low, pivotLeft, pivotRight)[1]) ? time[pivotRight + 1] : na],
+     lookahead=barmerge.lookahead_on)
+var int lastM15HighTime = na
+var int lastM15LowTime = na
+newM15High = not na(m15PivotHighTime) and (na(lastM15HighTime) or m15PivotHighTime != lastM15HighTime)
+newM15Low = not na(m15PivotLowTime) and (na(lastM15LowTime) or m15PivotLowTime != lastM15LowTime)
+if newM15High and inVisible
+    f_add_or_merge_zone(m15PivotHigh, 1, true, false, false, false)
+    lastM15HighTime := m15PivotHighTime
+if newM15Low and inVisible
+    f_add_or_merge_zone(m15PivotLow, -1, true, false, false, false)
+    lastM15LowTime := m15PivotLowTime
+
+// ----------------------------- Origin / displacement zones -----------------
+float avgRange = ta.sma(high - low, 10)
+float barRange = high - low
+float body = math.abs(close - open)
+bool strongDisplacement = not na(avgRange) and barRange >= avgRange * originMultiplier and body >= barRange * 0.55
+
+if strongDisplacement and inVisible and bar_index > 0
+    if close > open
+        // Bullish displacement: prior candle is candidate support/origin.
+        f_add_or_merge_zone((high[1] + low[1]) * 0.5, -1, false, true, false, false)
+    else
+        // Bearish displacement: prior candle is candidate resistance/origin.
+        f_add_or_merge_zone((high[1] + low[1]) * 0.5, 1, false, true, false, false)
+
+// ----------------------------- Zone updates --------------------------------
+bool anyStrongResistance = false
+bool anyStrongSupport = false
+
+if array.size(zTop) > 0
+    for i = 0 to array.size(zTop) - 1
+        float top = array.get(zTop, i)
+        float bot = array.get(zBot, i)
+        int typ = array.get(zType, i)
+        int rejs = array.get(zRejects, i)
+        int lastTest = array.get(zLastTestBar, i)
+        bool broken = array.get(zBroken, i)
+        box bx = array.get(zBox, i)
+
+        // Extend zone to current bar.
+        box.set_right(bx, bar_index)
+        box.set_top(bx, top)
+        box.set_bottom(bx, bot)
+
+        // Detect tests and independent rejections.
+        bool touches = high >= bot and low <= top
+        bool movedAwayResistance = close <= bot - reactionDist
+        bool movedAwaySupport = close >= top + reactionDist
+        bool freshTest = na(lastTest) or bar_index - lastTest > 1
+
+        if touches and freshTest
+            array.set(zTests, i, array.get(zTests, i) + 1)
+            array.set(zLastTestBar, i, bar_index)
+
+        int activeTestBar = array.get(zLastTestBar, i)
+        int rejectedTestBar = array.get(zLastRejectedTestBar, i)
+        bool confirmedAway = not na(activeTestBar) and bar_index > activeTestBar
+        if typ == 1
+            // A resistance rejection is counted only on a later candle that closes
+            // at least reactionDist below the zone; the touch candle cannot self-confirm.
+            if confirmedAway and close <= bot - reactionDist and rejectedTestBar != activeTestBar
+                rejs += 1
+                array.set(zRejects, i, rejs)
+                array.set(zStrength, i, math.min(3, rejs))
+                array.set(zLastRejectedTestBar, i, activeTestBar)
+            if close > top + breakBuffer
+                array.set(zBroken, i, true)
+            if f_isStrong(i)
+                anyStrongResistance := true
+        else
+            // A support rejection requires a later close sufficiently above the zone.
+            if confirmedAway and close >= top + reactionDist and rejectedTestBar != activeTestBar
+                rejs += 1
+                array.set(zRejects, i, rejs)
+                array.set(zStrength, i, math.min(3, rejs))
+                array.set(zLastRejectedTestBar, i, activeTestBar)
+            if close < bot - breakBuffer
+                array.set(zBroken, i, true)
+            if f_isStrong(i)
+                anyStrongSupport := true
+
+        // Recompute styling from current zone state.
+        int strength = array.get(zStrength, i)
+        bool strong = strength >= 2
+        bool established = strength >= 3
+        bool shouldShow = showMinor or strong
+        color base = typ == 1 ? color.red : color.lime
+        color fill = established ? color.new(base, 78) : strong ? color.new(base, 84) : color.new(base, 92)
+        color border = established ? color.new(base, 0) : strong ? color.new(base, 15) : color.new(base, 40)
+        box.set_bgcolor(bx, shouldShow ? fill : color.new(base, 100))
+        box.set_border_color(bx, shouldShow ? border : color.new(base, 100))
+        box.set_border_width(bx, established ? 3 : strong ? 2 : 1)
+
+// ----------------------------- Breakout state ------------------------------
+var int breakoutDir = 0                  // 1 = bullish breakout, -1 = bearish
+var int breakoutZone = na
+var int breakoutBar = na
+var float breakoutTop = na
+var float breakoutBot = na
+var bool breakoutRetestConfirmed = false
+
+int breakoutSignalZone = na
+bool breakoutSignalBuy = false
+bool breakoutSignalSell = false
+
+if enableBreakout and barstate.isconfirmed
+    // Start a fresh breakout state only if no setup is waiting.
+    if breakoutDir == 0 and array.size(zTop) > 0
+        for i = 0 to array.size(zTop) - 1
+            if f_isStrong(i) and not array.get(zBroken, i)
+                int typ = array.get(zType, i)
+                float top = array.get(zTop, i)
+                float bot = array.get(zBot, i)
+                bool brokeUp = typ == 1 and close > top + breakBuffer and close[1] <= top + breakBuffer
+                bool brokeDown = typ == -1 and close < bot - breakBuffer and close[1] >= bot - breakBuffer
+                if brokeUp
+                    breakoutDir := 1
+                    breakoutZone := i
+                    breakoutBar := bar_index
+                    breakoutTop := top
+                    breakoutBot := bot
+                    breakoutRetestConfirmed := false
+                    break
+                if brokeDown
+                    breakoutDir := -1
+                    breakoutZone := i
+                    breakoutBar := bar_index
+                    breakoutTop := top
+                    breakoutBot := bot
+                    breakoutRetestConfirmed := false
+                    break
+
+    // Candle 2 = retest/rejection.
+    if breakoutDir != 0 and bar_index == breakoutBar + 1
+        bool retestTouch = high >= breakoutBot and low <= breakoutTop
+        bool bullishReject = breakoutDir == 1 and retestTouch and close > breakoutTop
+        bool bearishReject = breakoutDir == -1 and retestTouch and close < breakoutBot
+        bool bullishFail = breakoutDir == 1 and close < breakoutBot
+        bool bearishFail = breakoutDir == -1 and close > breakoutTop
+
+        if requireRetest
+            if bullishReject or bearishReject
+                breakoutRetestConfirmed := true
+            else if bullishFail or bearishFail
+                breakoutDir := 0
+                breakoutZone := na
+                breakoutBar := na
+                breakoutRetestConfirmed := false
+        else
+            breakoutRetestConfirmed := true
+
+    // Candle 3 = entry signal.
+    if breakoutDir != 0 and bar_index == breakoutBar + 2
+        if (not requireRetest) or breakoutRetestConfirmed
+            breakoutSignalBuy := breakoutDir == 1
+            breakoutSignalSell := breakoutDir == -1
+            breakoutSignalZone := breakoutZone
+        breakoutDir := 0
+        breakoutZone := na
+        breakoutBar := na
+        breakoutRetestConfirmed := false
+
+// ----------------------------- Target / SL helpers --------------------------
+f_findTarget(_entry, _direction) =>
+    float bestTarget = na
+    float bestDistance = na
+    if array.size(zTop) > 0
+        for j = 0 to array.size(zTop) - 1
+            int typ = array.get(zType, j)
+            float top = array.get(zTop, j)
+            float bot = array.get(zBot, j)
+            bool isOpposing = (_direction == 1 and typ == 1 and top > _entry) or (_direction == -1 and typ == -1 and bot < _entry)
+            if isOpposing
+                float candidate = _direction == 1 ? bot : top
+                float dist = math.abs(candidate - _entry)
+                if dist >= minimumTP and (na(bestDistance) or dist < bestDistance)
+                    bestDistance := dist
+                    bestTarget := candidate
+    bestTarget
+
+f_findSL(_entry, _direction, _zoneTop, _zoneBot) =>
+    float structural = _direction == 1 ? _zoneBot - slBuffer : _zoneTop + slBuffer
+    float reference = _direction == 1 ? _entry - preferredSL : _entry + preferredSL
+    // Keep the structural stop. The preferred 50-pip figure is displayed as a reference,
+    // not forced when the zone structure requires a wider/safer stop.
+    float sl = _direction == 1 ? math.min(structural, reference) : math.max(structural, reference)
+    sl
+
+// ----------------------------- Range signals --------------------------------
+bool rangeBuySignal = false
+bool rangeSellSignal = false
+int rangeBuyZone = na
+int rangeSellZone = na
+
+if enableRange and barstate.isconfirmed and array.size(zTop) > 0
+    // Look for a third independent test of a strong boundary.
+    for i = 0 to array.size(zTop) - 1
+        if f_isStrong(i) and not array.get(zBroken, i)
+            int typ = array.get(zType, i)
+            int tests = array.get(zTests, i)
+            float top = array.get(zTop, i)
+            float bot = array.get(zBot, i)
+            bool insideRange = false
+
+            // Require an opposing strong zone somewhere beyond current price.
+            if typ == -1
+                for j = 0 to array.size(zTop) - 1
+                    if j != i and f_isStrong(j) and array.get(zType, j) == 1 and array.get(zBot, j) > top
+                        insideRange := true
+                        break
+                bool supportTouch = low <= top and close >= top and close <= top + rangeEdge
+                if tests >= 3 and insideRange and supportTouch
+                    rangeBuySignal := true
+                    rangeBuyZone := i
+                    break
+
+            if typ == 1
+                for j = 0 to array.size(zTop) - 1
+                    if j != i and f_isStrong(j) and array.get(zType, j) == -1 and array.get(zTop, j) < bot
+                        insideRange := true
+                        break
+                bool resistanceTouch = high >= bot and close <= bot and close >= bot - rangeEdge
+                if tests >= 3 and insideRange and resistanceTouch
+                    rangeSellSignal := true
+                    rangeSellZone := i
+                    break
+
+// ----------------------------- Sweep / reversal / continuation -------------
+bool sweepBuySignal = false
+bool sweepSellSignal = false
+bool continuationBuySignal = false
+bool continuationSellSignal = false
+int sweepBuyZone = na
+int sweepSellZone = na
+int continuationBuyZone = na
+int continuationSellZone = na
+float candleRange = math.max(high - low, syminfo.mintick)
+float closePosition = (close - low) / candleRange
+
+if barstate.isconfirmed and array.size(zTop) > 0
+    for i = 0 to array.size(zTop) - 1
+        float top = array.get(zTop, i)
+        float bot = array.get(zBot, i)
+        int typ = array.get(zType, i)
+        int rejects = array.get(zRejects, i)
+        bool established = rejects >= 3 and not array.get(zBroken, i)
+        bool strong = rejects >= minStrongRejections and not array.get(zBroken, i)
+        bool qualifiedZone = rejects >= minStrongRejections
+        // Sweep + reclaim: wick penetrates a zone, but the confirmed close reclaims it.
+        if showSweepSignals and typ == -1 and not sweepBuySignal
+            bool sweptSupport = low < bot - sweepPenetrationPips * pipSize and close > top and closePosition >= rejectionCloseFraction
+            if sweptSupport
+                sweepBuySignal := true
+                sweepBuyZone := i
+        if showSweepSignals and typ == 1 and not sweepSellSignal
+            bool sweptResistance = high > top + sweepPenetrationPips * pipSize and close < bot and closePosition <= (1.0 - rejectionCloseFraction)
+            if sweptResistance
+                sweepSellSignal := true
+                sweepSellZone := i
+        // Established reversal requires at least three measured rejection events and a fresh rejection close.
+        if enableRange and established and typ == -1 and not rangeBuySignal
+            if low <= top and close > top and closePosition >= rejectionCloseFraction
+                rangeBuySignal := true
+                rangeBuyZone := i
+        if enableRange and established and typ == 1 and not rangeSellSignal
+            if high >= bot and close < bot and closePosition <= (1.0 - rejectionCloseFraction)
+                rangeSellSignal := true
+                rangeSellZone := i
+        // Continuation only after a prior close has held beyond a qualified broken zone.
+        if showContinuationSignals and qualifiedZone and array.get(zBroken, i) and typ == 1 and close[1] > top and close > ta.highest(high[1], 3) and not continuationBuySignal
+            continuationBuySignal := true
+            continuationBuyZone := i
+        if showContinuationSignals and qualifiedZone and array.get(zBroken, i) and typ == -1 and close[1] < bot and close < ta.lowest(low[1], 3) and not continuationSellSignal
+            continuationSellSignal := true
+            continuationSellZone := i
+
+// Strict alignment: no countertrend signal is emitted by this indicator version.
+breakoutSignalBuy := breakoutSignalBuy and mtfBuyAllowed
+rangeBuySignal := rangeBuySignal and mtfBuyAllowed
+sweepBuySignal := sweepBuySignal and mtfBuyAllowed
+continuationBuySignal := continuationBuySignal and mtfBuyAllowed
+breakoutSignalSell := breakoutSignalSell and mtfSellAllowed
+rangeSellSignal := rangeSellSignal and mtfSellAllowed
+sweepSellSignal := sweepSellSignal and mtfSellAllowed
+continuationSellSignal := continuationSellSignal and mtfSellAllowed
+
+// ----------------------------- Signal presentation -------------------------
+plotshape(showSignals and breakoutSignalBuy, title="SPARTAN Breakout BUY", text="⚔ BUY\nBO-RT", style=shape.labelup, location=location.belowbar, color=color.new(color.lime, 0), textcolor=color.black, size=size.tiny)
+plotshape(showSignals and breakoutSignalSell, title="SPARTAN Breakout SELL", text="⚔ SELL\nBO-RT", style=shape.labeldown, location=location.abovebar, color=color.new(color.red, 0), textcolor=color.white, size=size.tiny)
+plotshape(showSignals and rangeBuySignal, title="SPARTAN Range BUY", text="⚔ BUY\nRANGE", style=shape.labelup, location=location.belowbar, color=color.new(color.aqua, 0), textcolor=color.black, size=size.tiny)
+plotshape(showSignals and rangeSellSignal, title="SPARTAN Range SELL", text="⚔ SELL\nRANGE", style=shape.labeldown, location=location.abovebar, color=color.new(color.orange, 0), textcolor=color.black, size=size.tiny)
+plotshape(showSignals and sweepBuySignal, title="VELTRIX Sweep BUY", text="SWEEP\nBUY", style=shape.labelup, location=location.belowbar, color=color.new(color.aqua, 0), textcolor=color.black, size=size.tiny)
+plotshape(showSignals and sweepSellSignal, title="VELTRIX Sweep SELL", text="SWEEP\nSELL", style=shape.labeldown, location=location.abovebar, color=color.new(color.orange, 0), textcolor=color.black, size=size.tiny)
+plotshape(showSignals and continuationBuySignal, title="VELTRIX Continuation BUY", text="CONT\nBUY", style=shape.labelup, location=location.belowbar, color=color.new(color.green, 0), textcolor=color.white, size=size.tiny)
+plotshape(showSignals and continuationSellSignal, title="VELTRIX Continuation SELL", text="CONT\nSELL", style=shape.labeldown, location=location.abovebar, color=color.new(color.maroon, 0), textcolor=color.white, size=size.tiny)
+
+// ----------------------------- Trade information labels --------------------
+f_showTradeLabel(_title, _entry, _sl, _tp, _zoneTop, _zoneBot, _zoneIndex, _isBuy) =>
+    float risk = math.abs(_entry - _sl)
+    float reward = na(_tp) ? na : math.abs(_tp - _entry)
+    float rr = na(reward) or risk == 0.0 ? na : reward / risk
+    int conf = na(_zoneIndex) ? 0 : f_confluence(_zoneIndex)
+    string confText = showConfluence ? "\nConfluence: " + str.tostring(conf) : ""
+    string tpText = na(_tp) ? "TP: no ≥ minimum zone" : "TP: " + str.tostring(_tp, format.mintick) + "  (" + str.tostring(reward / pipSize, "#.0") + " pips)"
+    string rrText = na(rr) ? "R:R: n/a" : "R:R: 1:" + str.tostring(rr, "#.00")
+    string txt = "SPARTAN V2 " + _title + confText + "\nEntry: " + str.tostring(_entry, format.mintick) + "\nSL: " + str.tostring(_sl, format.mintick) + "\n" + tpText + "\n" + rrText
+    label.new(bar_index, _isBuy ? low : high, txt, style=_isBuy ? label.style_label_up : label.style_label_down, textcolor=color.white, color=_isBuy ? color.new(color.lime, 15) : color.new(color.red, 15), size=size.small)
+
+if showTradeLevels and barstate.isconfirmed
+    if breakoutSignalBuy and not na(breakoutSignalZone)
+        int zi = breakoutSignalZone
+        float e = close
+        float st = f_findSL(e, 1, array.get(zTop, zi), array.get(zBot, zi))
+        float tp = f_findTarget(e, 1)
+        f_showTradeLabel("BUY — BREAKOUT/RETEST", e, st, tp, array.get(zTop, zi), array.get(zBot, zi), zi, true)
+    if breakoutSignalSell and not na(breakoutSignalZone)
+        int zi = breakoutSignalZone
+        float e = close
+        float st = f_findSL(e, -1, array.get(zTop, zi), array.get(zBot, zi))
+        float tp = f_findTarget(e, -1)
+        f_showTradeLabel("SELL — BREAKOUT/RETEST", e, st, tp, array.get(zTop, zi), array.get(zBot, zi), zi, false)
+    if rangeBuySignal and not na(rangeBuyZone)
+        int zi = rangeBuyZone
+        float e = close
+        float st = f_findSL(e, 1, array.get(zTop, zi), array.get(zBot, zi))
+        float tp = f_findTarget(e, 1)
+        f_showTradeLabel("BUY — RANGE", e, st, tp, array.get(zTop, zi), array.get(zBot, zi), zi, true)
+    if rangeSellSignal and not na(rangeSellZone)
+        int zi = rangeSellZone
+        float e = close
+        float st = f_findSL(e, -1, array.get(zTop, zi), array.get(zBot, zi))
+        float tp = f_findTarget(e, -1)
+        f_showTradeLabel("SELL — RANGE", e, st, tp, array.get(zTop, zi), array.get(zBot, zi), zi, false)
+
+if showTradeLevels and barstate.isconfirmed
+    if sweepBuySignal and not na(sweepBuyZone)
+        int zi = sweepBuyZone
+        float e = close
+        float st = f_findSL(e, 1, array.get(zTop, zi), array.get(zBot, zi))
+        float tp = f_findTarget(e, 1)
+        f_showTradeLabel("BUY — SWEEP/RECLAIM", e, st, tp, array.get(zTop, zi), array.get(zBot, zi), zi, true)
+    if sweepSellSignal and not na(sweepSellZone)
+        int zi = sweepSellZone
+        float e = close
+        float st = f_findSL(e, -1, array.get(zTop, zi), array.get(zBot, zi))
+        float tp = f_findTarget(e, -1)
+        f_showTradeLabel("SELL — SWEEP/RECLAIM", e, st, tp, array.get(zTop, zi), array.get(zBot, zi), zi, false)
+    if continuationBuySignal and not na(continuationBuyZone)
+        int zi = continuationBuyZone
+        float e = close
+        float st = f_findSL(e, 1, array.get(zTop, zi), array.get(zBot, zi))
+        float tp = f_findTarget(e, 1)
+        f_showTradeLabel("BUY — BREAKOUT CONTINUATION", e, st, tp, array.get(zTop, zi), array.get(zBot, zi), zi, true)
+    if continuationSellSignal and not na(continuationSellZone)
+        int zi = continuationSellZone
+        float e = close
+        float st = f_findSL(e, -1, array.get(zTop, zi), array.get(zBot, zi))
+        float tp = f_findTarget(e, -1)
+        f_showTradeLabel("SELL — BREAKOUT CONTINUATION", e, st, tp, array.get(zTop, zi), array.get(zBot, zi), zi, false)
+
+// ----------------------------- Status table ---------------------------------
+var table status = table.new(position.top_right, 2, 12, border_width=1)
+if barstate.islast
+    table.cell(status, 0, 0, "SPARTAN V2", text_color=color.white, bgcolor=color.new(color.black, 0))
+    table.cell(status, 1, 0, "MTF PA", text_color=color.white, bgcolor=color.new(color.black, 0))
+    table.cell(status, 0, 1, "Symbol", text_color=color.white)
+    table.cell(status, 1, 1, syminfo.ticker, text_color=color.white)
+    table.cell(status, 0, 2, "TF", text_color=color.white)
+    table.cell(status, 1, 2, timeframe.period, text_color=color.white)
+    table.cell(status, 0, 3, "Zones", text_color=color.white)
+    table.cell(status, 1, 3, str.tostring(array.size(zTop)), text_color=color.white)
+    table.cell(status, 0, 4, "Strong R", text_color=color.white)
+    table.cell(status, 1, 4, anyStrongResistance ? "YES" : "NO", text_color=color.white)
+    table.cell(status, 0, 5, "Strong S", text_color=color.white)
+    table.cell(status, 1, 5, anyStrongSupport ? "YES" : "NO", text_color=color.white)
+    table.cell(status, 0, 6, "Min TP", text_color=color.white)
+    table.cell(status, 1, 6, str.tostring(minimumTPPips, "#.0") + " pips", text_color=color.white)
+    table.cell(status, 0, 7, "Mode", text_color=color.white)
+    table.cell(status, 1, 7, enableBreakout and enableRange ? "BO + RANGE" : enableBreakout ? "BO" : "RANGE", text_color=color.white)
+    table.cell(status, 0, 8, "H1 / M15 / M5", text_color=color.white)
+    table.cell(status, 1, 8, (h1Bias == 1 ? "BULL" : h1Bias == -1 ? "BEAR" : "NEUTRAL") + " / " + (m15Bias == 1 ? "BULL" : m15Bias == -1 ? "BEAR" : "NEUTRAL") + " / " + (m5Bias == 1 ? "BULL" : m5Bias == -1 ? "BEAR" : "NEUTRAL"), text_color=color.white)
+    table.cell(status, 0, 9, "BUY grade", text_color=color.white)
+    table.cell(status, 1, 9, mtfBuyGrade, text_color=color.white)
+    table.cell(status, 0, 10, "SELL grade", text_color=color.white)
+    table.cell(status, 1, 10, mtfSellGrade, text_color=color.white)
+    table.cell(status, 0, 11, "Chart TF", text_color=color.white)
+    table.cell(status, 1, 11, timeframe.period == "5" ? "M5 EXECUTION" : "USE M5", text_color=timeframe.period == "5" ? color.lime : color.orange)
+
+// ----------------------------- Alerts --------------------------------------
+alertcondition(breakoutSignalBuy, title="SPARTAN Breakout BUY", message="⚔️ SPARTAN XAUUSD: Candle 3 BUY after breakout + retest confirmation.")
+alertcondition(breakoutSignalSell, title="SPARTAN Breakout SELL", message="⚔️ SPARTAN XAUUSD: Candle 3 SELL after breakout + retest confirmation.")
+alertcondition(rangeBuySignal, title="SPARTAN Range BUY", message="⚔️ SPARTAN XAUUSD: Range BUY at strong support after repeated rejection.")
+alertcondition(rangeSellSignal, title="SPARTAN Range SELL", message="⚔️ SPARTAN XAUUSD: Range SELL at strong resistance after repeated rejection.")
+alertcondition(sweepBuySignal, title="VELTRIX Sweep BUY", message="VELTRIX XAUUSD: M5 support sweep and reclaim with H1/M15/M5 alignment.")
+alertcondition(sweepSellSignal, title="VELTRIX Sweep SELL", message="VELTRIX XAUUSD: M5 resistance sweep and reclaim with H1/M15/M5 alignment.")
+alertcondition(continuationBuySignal, title="VELTRIX Continuation BUY", message="VELTRIX XAUUSD: bullish structural continuation with H1/M15/M5 alignment.")
+alertcondition(continuationSellSignal, title="VELTRIX Continuation SELL", message="VELTRIX XAUUSD: bearish structural continuation with H1/M15/M5 alignment.")

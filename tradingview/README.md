@@ -1,11 +1,31 @@
 # SPARTAN V2 — TradingView indicator
 
-The updated Pine Script v6 indicator is supplied separately as `SPARTAN_V2_VELTRIX_MTF.pine`.
+Pine Script v6 XAUUSD price-action indicator aligned with the VELTRIX H1/M15/M5 model.
 
-It carries forward the original SPARTAN V1 XAUUSD naked-price-action indicator and introduces H1 context, M15 structural pivots, M5 execution alignment, liquidity sweep/reclaim and breakout continuation conditions.
+## Install
+1. Open TradingView Supercharts and select the intended XAUUSD broker feed.
+2. Set the chart to **5 minutes**.
+3. Open Pine Editor, create a new Indicator, and paste `SPARTAN_V2_VELTRIX_MTF.pine`.
+4. Save as `SPARTAN V2` and add to chart.
+5. Set **Price value per pip** to the convention used by the selected TradingView symbol. Do not assume a universal XAUUSD pip size.
 
-**Install:** TradingView Supercharts → XAUUSD chart → M5 → Pine Editor → create Indicator → paste the supplied file → Save as SPARTAN V2 → Add to chart.
+## Included
+- Confirmed M15 pivot zones on the M5 chart.
+- Previous day high and low references.
+- Displacement/origin zones.
+- Zone rejection tracking.
+- Breakout, retest and confirmation.
+- Established-zone reversal.
+- Liquidity sweep and reclaim.
+- Breakout continuation.
+- Confirmed H1 and M15 structure context with M5 execution bias.
+- A/B alignment labels; countertrend signals intentionally disabled.
+- Structural stop reference, opposing-zone target and R:R display.
+- Alert conditions for signal families.
 
-Set the pip-size input to the selected XAUUSD feed's convention. Do not assume a universal XAUUSD pip value.
-
-The script is an indicator, not an execution strategy. Its zone interaction counting is an approximation and it does not yet reproduce the full VELTRIX server-side audited-zone, spread/news/session, feed-health or TP1/TP2/TP3 logic. Pine Editor compilation and visual validation on the user's exact TradingView feed are required; GitHub CI cannot compile Pine Script.
+## Limitations
+- Indicator only; not an execution strategy or proof of profitability.
+- Zone interaction counting is an indicator approximation, not the server-side audited zone engine.
+- Target logic does not yet implement the full TP1/TP2/TP3 plan.
+- Spread, commissions, slippage, swap, news, session restrictions and live feed health are not modeled.
+- Pine Editor compilation and visual inspection on the user's exact XAUUSD feed remain required. GitHub CI cannot compile Pine Script.
