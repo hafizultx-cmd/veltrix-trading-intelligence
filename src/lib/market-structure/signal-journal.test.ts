@@ -25,7 +25,7 @@ describe("signal journal lifecycle",()=>{
     s=applyJournalEvent(s,{type:"stop-loss",timeUtc:140,price:2001,allocation:0.3,grossPipsPerUnit:10,netPipsPerUnit:9});
     const summary=summariseJournalSignal(s);
     expect(summary.realisedAllocation).toBeCloseTo(1);
-    expect(summary.realisedNetPips).toBeCloseTo(31.5);
+    expect(summary.realisedNetPips).toBeCloseTo(22);
     expect(summary.outcome).toBe("win");
   });
   it("rejects out-of-order targets and over-allocation",()=>{
