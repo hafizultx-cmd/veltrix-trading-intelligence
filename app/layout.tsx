@@ -2,10 +2,10 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "VELTRIX Terminal | Trading Intelligence",
+  title: "SPARTAN Trading OS | Trading Intelligence",
   description: "Precision in Every Move. A structured XAUUSD market-analysis workspace.",
-  applicationName: "VELTRIX Terminal",
-  appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "VELTRIX" },
+  applicationName: "SPARTAN Trading OS",
+  appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "SPARTAN" },
 };
 
 export const viewport: Viewport = {
