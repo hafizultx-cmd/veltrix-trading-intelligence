@@ -144,9 +144,11 @@ export async function POST(request: NextRequest) {
         symbol: body.symbol,
         connected: true,
         last_tick_utc: body.lastTickUtc ?? null,
-        last_completed_candle_utc: body.lastCompletedCandleUtc
-          ? new Date(body.lastCompletedCandleUtc).toISOString()
-          : completedRows.at(-1)?.time_utc ?? null,
+        ...(body.timeframe === "M1" ? {
+          last_completed_candle_utc: body.lastCompletedCandleUtc
+            ? new Date(body.lastCompletedCandleUtc).toISOString()
+            : completedRows.at(-1)?.time_utc ?? undefined,
+        } : {}),
         last_successful_sync_utc: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       }),

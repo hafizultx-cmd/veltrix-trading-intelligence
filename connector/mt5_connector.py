@@ -64,12 +64,13 @@ def completed_bars(mt5: Any, symbol: str, timeframe: int, count: int) -> list[di
 
 
 def publish_batch(api_url: str, token: str, symbol: str, timeframe: str,
-                  bars: list[dict[str, Any]], last_tick_utc: str | None) -> int:
+                  bars: list[dict[str, Any]], last_tick_utc: str | None,
+                  last_completed_candle_utc: str | None = None) -> int:
     payload = {
         "symbol": symbol,
         "timeframe": timeframe,
         "lastTickUtc": last_tick_utc,
-        "lastCompletedCandleUtc": bars[-1]["timeUtc"] if bars else None,
+        "lastCompletedCandleUtc": last_completed_candle_utc or (bars[-1]["timeUtc"] if bars else None),
         "candles": bars,
     }
     request = Request(
@@ -162,10 +163,14 @@ def main() -> int:
                         if int(datetime.fromisoformat(bar["timeUtc"]).timestamp()) > last_published.get(label, 0)
                     ]
                     if not unseen:
-                        if label == "M1":
-                            publish_batch(api_url, ingest_token, symbol, label, [], last_tick_utc)
+                        if label == "M1" and last_published.get("M1"):
+                            heartbeat_candle = utc_iso(last_published["M1"])
+                            publish_batch(api_url, ingest_token, symbol, label, [], last_tick_utc, heartbeat_candle)
                         continue
-                    accepted = publish_batch(api_url, ingest_token, symbol, label, unseen, last_tick_utc)
+                    latest_completed = unseen[-1]["timeUtc"] if label == "M1" else None
+                    accepted = publish_batch(
+                        api_url, ingest_token, symbol, label, unseen, last_tick_utc, latest_completed
+                    )
                     last_published[label] = int(datetime.fromisoformat(unseen[-1]["timeUtc"]).timestamp())
                     logging.info("Published %s %s candle(s) for %s.", accepted, label, symbol)
 
