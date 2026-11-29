@@ -51,7 +51,7 @@ const priceMap: Record<string, AppliedPrice> = {
   Median: "median", Typical: "typical", Weighted: "weighted",
 };
 
-export default function MarketChart({ timeframe, onFeedHealth, maEnabled, maPeriod, maShift, maMethod, maPrice }: Props) {
+export default function MarketChart({ timeframe, onFeedHealth, maEnabled, maPeriod, maShift, maMethod, maPrice, maTimeframe, maColor, maLineStyle }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const [candles, setCandles] = useState<PriceCandle[]>([]);
@@ -112,14 +112,14 @@ export default function MarketChart({ timeframe, onFeedHealth, maEnabled, maPeri
       time: Math.floor(c.time) as UTCTimestamp,
       open: c.open, high: c.high, low: c.low, close: c.close,
     })));
-    if (maEnabled && candles.length >= maPeriod) {
+    if (maEnabled && (maTimeframe === "All timeframes" || maTimeframe === timeframe) && candles.length >= maPeriod) {
       const points = calculateMovingAverage(candles, {
         period: maPeriod,
         shift: maShift,
         method: methodMap[maMethod] || "exponential",
         appliedPrice: priceMap[maPrice] || "close",
       });
-      const ma = chart.addSeries(LineSeries, { color: "#d9b66d", lineWidth: 2, lineStyle: 0, priceLineVisible: false, lastValueVisible: true, title: `MA(${maPeriod})` });
+      const ma = chart.addSeries(LineSeries, { color: maColor, lineWidth: 2, lineStyle: maLineStyle === "Dashed" ? 2 : maLineStyle === "Dotted" ? 1 : 0, priceLineVisible: false, lastValueVisible: true, title: `MA(${maPeriod})` });
       ma.setData(points.filter(p => p.value !== null).map(p => ({ time: p.time as UTCTimestamp, value: p.value as number })));
     }
     chart.timeScale().fitContent();
@@ -133,7 +133,7 @@ export default function MarketChart({ timeframe, onFeedHealth, maEnabled, maPeri
       chart.remove();
       chartRef.current = null;
     };
-  }, [candles, maEnabled, maPeriod, maShift, maMethod, maPrice]);
+  }, [candles, timeframe, maEnabled, maPeriod, maShift, maMethod, maPrice, maTimeframe, maColor, maLineStyle]);
 
   if (!candles.length) {
     return <div className="chart-empty"><div className="empty-orbit"><div className="orbit-ring"/><div className="orbit-core">Au</div></div><h2>Awaiting market data</h2><p>{feedMessage}</p><div className="empty-meta"><span className="pulse-dot"/> NO MARKET DATA <span className="meta-divider"/> {timeframe} VIEW SELECTED</div></div>;
