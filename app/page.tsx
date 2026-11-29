@@ -116,6 +116,30 @@ export default function Home() {
                 </section>
               </aside>
             </div>
+          ) : activeNav === "Signals" ? (
+            <div className="module-stack">
+              <div className="module-intro"><div><span className="eyebrow">SIGNAL CENTRE</span><h2>Signals</h2><p>Confirmed opportunities and their lifecycle. No signal is published without validated market data.</p></div><span className="module-status">LIVE ENGINE · NOT CONNECTED</span></div>
+              <section className="panel module-panel"><div className="module-panel-heading"><div><h3>Active signals</h3><p>Pending entry, open positions and managed runners</p></div><span className="count-pill">0 ACTIVE</span></div><div className="module-empty"><Crosshair size={22}/><strong>No active signals</strong><span>New setups will appear here after H1/M15/M5 structure, entry confirmation and risk checks pass.</span></div></section>
+              <section className="panel module-panel"><div className="module-panel-heading"><div><h3>Recent signal activity</h3><p>Immutable lifecycle events and status changes</p></div></div><div className="empty-table"><div>TIME</div><div>INSTRUMENT</div><div>SETUP</div><div>DIRECTION</div><div>GRADE</div><div>STATUS</div></div><div className="table-empty">No recorded signal activity.</div></section>
+            </div>
+          ) : activeNav === "Journal" ? (
+            <div className="module-stack">
+              <div className="module-intro"><div><span className="eyebrow">TRADE RECORDS</span><h2>Signal Journal</h2><p>Auditable entries, partial exits, realised net results and manual resolutions.</p></div><span className="module-status">DATABASE · NOT CONFIGURED</span></div>
+              <section className="journal-summary-grid">{["Total signals","Wins / Losses","Win rate","Realised net pips"].map(label=><div className="panel metric-placeholder" key={label}><small>{label.toUpperCase()}</small><strong>—</strong><span>Awaiting journal records</span></div>)}</section>
+              <section className="panel module-panel"><div className="module-panel-heading"><div><h3>Journal history</h3><p>Cancelled-before-entry records are kept separate from trading outcomes.</p></div><span className="count-pill">NO RECORDS</span></div><div className="empty-table journal-table"><div>DATE / TIME</div><div>PAIR</div><div>SETUP</div><div>ENTRY</div><div>EXIT</div><div>NET PIPS</div><div>OUTCOME</div></div><div className="table-empty">Journal storage is not connected. No sample trades are shown.</div></section>
+            </div>
+          ) : activeNav === "Analytics" ? (
+            <div className="module-stack">
+              <div className="module-intro"><div><span className="eyebrow">PERFORMANCE INTELLIGENCE</span><h2>Analytics</h2><p>Performance will be calculated from realised journal exits, not hypothetical signal outcomes.</p></div><span className="module-status">NO VERIFIED DATA</span></div>
+              <section className="journal-summary-grid">{["Win rate","Profit factor","Expectancy","Maximum drawdown"].map(label=><div className="panel metric-placeholder" key={label}><small>{label.toUpperCase()}</small><strong>—</strong><span>Requires completed journal data</span></div>)}</section>
+              <div className="analytics-grid"><section className="panel module-panel"><h3>Performance over time</h3><div className="module-empty compact"><BarChart3 size={22}/><strong>Not enough realised data</strong><span>Equity and drawdown curves will appear when verified exit records exist.</span></div></section><section className="panel module-panel"><h3>Setup breakdown</h3><div className="module-empty compact"><Activity size={22}/><strong>No setup statistics</strong><span>Breakout-retest, sweep-reclaim, reversal and continuation results will be separated.</span></div></section></div>
+            </div>
+          ) : activeNav === "Settings" ? (
+            <div className="module-stack">
+              <div className="module-intro"><div><span className="eyebrow">TERMINAL CONFIGURATION</span><h2>Settings</h2><p>Connection and strategy controls. Sensitive credentials remain server-side only.</p></div><span className="module-status">OWNER WORKSPACE</span></div>
+              <section className="panel module-panel"><div className="module-panel-heading"><div><h3>Market data connection</h3><p>Read-only MetaTrader 5 publisher</p></div><span className="count-pill">NOT CONFIGURED</span></div><div className="settings-row"><div><strong>Supabase storage</strong><small>Database URL and server-side service key</small></div><span className="setting-state">Not connected</span></div><div className="settings-row"><div><strong>MT5 ingestion endpoint</strong><small>Authenticated candle publisher token</small></div><span className="setting-state">Not configured</span></div><div className="settings-row"><div><strong>Broker symbol mapping</strong><small>Detected from terminal metadata; suffix is not assumed</small></div><span className="setting-state">Awaiting MT5</span></div></section>
+              <section className="panel module-panel"><div className="module-panel-heading"><div><h3>Strategy framework</h3><p>Current analysis model and explicit limitations</p></div></div><div className="settings-row"><div><strong>Instrument</strong><small>Primary analysis instrument</small></div><span className="setting-value">XAUUSD</span></div><div className="settings-row"><div><strong>Timeframe hierarchy</strong><small>Context / structure / execution</small></div><span className="setting-value">H1 / M15 / M5</span></div><div className="settings-row"><div><strong>Execution mode</strong><small>No broker order placement</small></div><span className="setting-value">Analysis only</span></div></section>
+            </div>
           ) : (
             <section className="panel placeholder-page"><div className="placeholder-icon"><Activity size={24}/></div><h2>{activeNav}</h2><p>This module is part of the VELTRIX build roadmap. Its data services and permissions will be implemented before it is enabled.</p><span className="coming-soon">FOUNDATION PHASE</span></section>
           )}
