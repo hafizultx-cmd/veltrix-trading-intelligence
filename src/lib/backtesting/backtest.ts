@@ -28,6 +28,7 @@ export interface BacktestSummary {
   totalCandidates:number; enteredTrades:number; rejectedCandidates:number; wins:number; losses:number;
   ambiguous:number; endOfData:number; winRate:number|null; grossPips:number; netPips:number;
   profitFactor:number|null; expectancyPips:number|null; averageBarsHeld:number|null;
+  maxDrawdownPips:number; maxConsecutiveLosses:number;
 }
 export interface BacktestResult { trades:BacktestTrade[]; summary:BacktestSummary; assumptions:string[] }
 
@@ -80,8 +81,10 @@ export function runBacktest(candles:PriceCandle[],candidates:BacktestCandidate[]
   validateCandles(candles);validateConfig(config);
   const seen=new Set<string>(),trades:BacktestTrade[]=[];let rejectedCandidates=0;
   const half=config.spreadPrice/2;
+  let nextEligibleSignalIndex=0;let blockedByAmbiguous=false;
   for(const candidate of [...candidates].sort((a,b)=>a.signalIndex-b.signalIndex)){
     if(seen.has(candidate.id))throw new Error(`Duplicate candidate id: ${candidate.id}`);seen.add(candidate.id);
+    if(blockedByAmbiguous||candidate.signalIndex<nextEligibleSignalIndex){rejectedCandidates++;continue;}
     const invalid=validateCandidate(candidate,candles,config.pipSize);
     if(invalid){rejectedCandidates++;continue;}
     const entryIndex=candidate.signalIndex+1,signalClose=candles[candidate.signalIndex].close;
@@ -90,7 +93,7 @@ export function runBacktest(candles:PriceCandle[],candidates:BacktestCandidate[]
       candidate.stopLoss>entryPrice&&candidate.targets.tp1<entryPrice&&candidate.targets.tp2<candidate.targets.tp1&&candidate.targets.tp3<candidate.targets.tp2;
     if(!ordered){rejectedCandidates++;continue;}
     const legs:BacktestExitLeg[]=[];let status:BacktestExitReason="end-of-data",exitIndex:number|null=null;
-    let remaining=1;const notes:string[]=["Entry filled at the next candle open with adverse spread and slippage."];
+    let remaining=1;let tp2ReachedAt:number|null=null;const notes:string[]=["Entry filled at the next candle open with adverse spread and slippage."];
     for(let i=entryIndex;i<candles.length&&remaining>1e-10;i++){
       const range=executableRange(candles[i],candidate.direction,half);
       const stopHit=candidate.direction==="buy"?range.low<=candidate.stopLoss:range.high>=candidate.stopLoss;
@@ -107,6 +110,7 @@ export function runBacktest(candles:PriceCandle[],candidates:BacktestCandidate[]
         status="stop-loss";exitIndex=i;remaining=0;break;
       }
       for(const t of pending){
+        if(t.target==="tp2"&&tp2ReachedAt===null)tp2ReachedAt=i;
         const allocation=Math.min(remaining,config.targetAllocations[t.target]);
         if(allocation<=0)continue;
         const exitPrice=adverseExit(t.price,candidate.direction,config.slippagePricePerSide);
@@ -118,6 +122,10 @@ export function runBacktest(candles:PriceCandle[],candidates:BacktestCandidate[]
       if(remaining<=1e-10){status=legs.at(-1)?.target??"tp3";exitIndex=i;break;}
     }
     if(status==="end-of-data"&&remaining>1e-10)notes.push("Open remainder was not force-closed because no end-of-data liquidation rule was configured.");
+    if(status==="ambiguous")blockedByAmbiguous=true;
+    else if(tp2ReachedAt!==null)nextEligibleSignalIndex=tp2ReachedAt;
+    else if(exitIndex!==null)nextEligibleSignalIndex=exitIndex;
+    else blockedByAmbiguous=true;
     if(status==="ambiguous"){trades.push({id:candidate.id,setup:candidate.setup,direction:candidate.direction,signalIndex:candidate.signalIndex,entryIndex,signalClose,entryPrice,initialStop:candidate.stopLoss,status,exitIndex,legs,grossPips:null,netPips:null,barsHeld:exitIndex===null?null:exitIndex-entryIndex,notes});continue;}
     const closedAllocation=legs.reduce((s,l)=>s+l.allocation,0);
     const gross=legs.reduce((s,l)=>s+l.grossPips*l.allocation,0);
@@ -131,11 +139,17 @@ export function runBacktest(candles:PriceCandle[],candidates:BacktestCandidate[]
   const positive=completed.filter(t=>(t.netPips??0)>0).reduce((s,t)=>s+(t.netPips??0),0);
   const negativeAbs=Math.abs(completed.filter(t=>(t.netPips??0)<0).reduce((s,t)=>s+(t.netPips??0),0));
   const decisive=wins+losses;
+  let equity=0,peak=0,maxDrawdownPips=0,lossStreak=0,maxConsecutiveLosses=0;
+  for(const trade of [...completed].sort((a,b)=>a.signalIndex-b.signalIndex)){
+    equity+=trade.netPips??0;peak=Math.max(peak,equity);maxDrawdownPips=Math.max(maxDrawdownPips,peak-equity);
+    if((trade.netPips??0)<0){lossStreak++;maxConsecutiveLosses=Math.max(maxConsecutiveLosses,lossStreak);}else if((trade.netPips??0)>0)lossStreak=0;
+  }
   return {trades,summary:{
     totalCandidates:candidates.length,enteredTrades:trades.length,rejectedCandidates,wins,losses,
     ambiguous:trades.filter(t=>t.status==="ambiguous").length,endOfData:trades.filter(t=>t.status==="end-of-data").length,
     winRate:decisive?wins/decisive:null,grossPips,netPips,profitFactor:negativeAbs?positive/negativeAbs:null,
     expectancyPips:decisive?completed.reduce((s,t)=>s+(t.netPips??0),0)/decisive:null,
+    maxDrawdownPips,maxConsecutiveLosses,
     averageBarsHeld:completed.length?completed.reduce((s,t)=>s+(t.barsHeld??0),0)/completed.length:null,
   },assumptions:[
     "Input OHLC candles are treated as mid-price; spread is applied symmetrically as half-spread at entry and exit trigger checks.",
@@ -143,7 +157,8 @@ export function runBacktest(candles:PriceCandle[],candidates:BacktestCandidate[]
     "Stop/target levels are evaluated using executable bid/ask approximations; a stop and target in one candle is ambiguous and excluded from P&L statistics.",
     "Target allocations are explicitly configured and must sum to 100%; no partial-exit allocation is assumed.",
     "Commission is supplied as round-turn pips per fully allocated trade; swap, financing, latency and market impact are not modeled.",
-    "Unclosed remainder at end of data is not liquidated and is excluded from realised P&L statistics.",
+    "Only one pre-TP2 entry is allowed at a time; a new candidate may be considered from the candle where TP2 is reached while the TP3 runner remains open. Ambiguous outcomes halt subsequent candidates pending manual review.",
+    "Unclosed remainder at end of data is not liquidated; any previously realised partial exits remain included in realised P&L.",
     "This engine is a deterministic research harness, not evidence of a profitable strategy or a live execution simulator.",
   ]};
 }

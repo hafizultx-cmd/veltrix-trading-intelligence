@@ -22,6 +22,17 @@ describe("runBacktest",()=>{
   expect(result.trades[0].legs.map(x=>x.target)).toEqual(["tp1","tp2","tp3"]);
   expect(result.trades[0].netPips).not.toBeNull();
  });
+ it("enforces one active entry until TP2 and then permits a runner-overlap entry",()=>{
+  const data=bars([
+   [100,101,99.5,100.5],[101,101.5,100.5,101],[102.5,103.5,102,103.2],
+   [103.2,103.5,102.5,103],[103.5,104.5,103,104.2],[105,106,104.5,105.5],
+  ]);
+  const early={...candidate,id:"early",signalIndex:1};
+  const afterTp2={...candidate,id:"after-tp2",signalIndex:2,stopLoss:100,targets:{tp1:104,tp2:105,tp3:106}};
+  const result=runBacktest(data,[candidate,early,afterTp2],config);
+  expect(result.trades.map(t=>t.id)).toEqual(["s1","after-tp2"]);
+  expect(result.summary.rejectedCandidates).toBe(1);
+ });
  it("requires explicit target allocations totalling 100%",()=>{
   expect(()=>runBacktest(bars([[100,101,99,100],[101,102,100,101]]),[candidate],{...config,targetAllocations:{tp1:1,tp2:0,tp3:0.1}})).toThrow(/sum to exactly 1/);
  });
