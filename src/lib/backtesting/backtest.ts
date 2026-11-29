@@ -103,11 +103,27 @@ export function runBacktest(candles:PriceCandle[],candidates:BacktestCandidate[]
       const gapThroughStop=stopHit&&(candidate.direction==="buy"?executableOpen<=candidate.stopLoss:executableOpen>=candidate.stopLoss);
       const targets=(["tp1","tp2","tp3"] as const).map(t=>({target:t,price:candidate.targets[t],hit:candidate.direction==="buy"?range.high>=candidate.targets[t]:range.low<=candidate.targets[t]}));
       const hitTargets=targets.filter(t=>t.hit&&!reachedTargets.has(t.target));
+      const gapTargets=targets.filter(t=>!reachedTargets.has(t.target)&&
+        (candidate.direction==="buy"?executableOpen>=t.price:executableOpen<=t.price));
       for(const target of hitTargets)reachedTargets.add(target.target);
       if(hitTargets.some(t=>t.target==="tp2")&&tp2ReachedAt===null)tp2ReachedAt=i;
       const pending=hitTargets.filter(t=>config.targetAllocations[t.target]>0);
-      if(stopHit&&hitTargets.length&&!gapThroughStop){
-        status="ambiguous";exitIndex=i;notes.push("Stop and one or more targets were reachable in the same OHLC candle; intrabar order is unknowable.");break;
+      // A target crossed at the executable candle open is known to precede
+      // later intrabar movement. Other target touches remain unordered.
+      const certainTargets=stopHit?gapTargets:pending;
+      for(const t of certainTargets){
+        const allocation=Math.min(remaining,config.targetAllocations[t.target]);
+        if(allocation<=0)continue;
+        const exitPrice=adverseExit(t.price,candidate.direction,config.slippagePricePerSide);
+        const gross=(candidate.direction==="buy"?t.price-entryPrice:entryPrice-t.price)/config.pipSize;
+        const netGross=(candidate.direction==="buy"?exitPrice-entryPrice:entryPrice-exitPrice)/config.pipSize;
+        legs.push({target:t.target,allocation,exitPrice,grossPips:gross,netPips:netGross,exitIndex:i});
+        remaining-=allocation;
+      }
+      if(remaining<=1e-10){status=legs.at(-1)?.target??"tp3";exitIndex=i;break;}
+      const uncertainTargets=hitTargets.filter(t=>!gapTargets.some(g=>g.target===t.target));
+      if(stopHit&&uncertainTargets.length&&!gapThroughStop){
+        status="ambiguous";exitIndex=i;notes.push("A stop and an intrabar target touch shared one OHLC candle; their order is unknowable after any opening-gap target fills.");break;
       }
       if(stopHit){
         // A gap through a stop is known to occur at the candle open, before its later high/low.
@@ -119,7 +135,7 @@ export function runBacktest(candles:PriceCandle[],candidates:BacktestCandidate[]
         legs.push({target:"stop-loss",allocation:remaining,exitPrice,grossPips:gross,netPips:netGross,exitIndex:i});
         status="stop-loss";exitIndex=i;remaining=0;break;
       }
-      for(const t of pending){
+      for(const t of pending.filter(t=>!gapTargets.some(g=>g.target===t.target))){
         const allocation=Math.min(remaining,config.targetAllocations[t.target]);
         if(allocation<=0)continue;
         const exitPrice=adverseExit(t.price,candidate.direction,config.slippagePricePerSide);
