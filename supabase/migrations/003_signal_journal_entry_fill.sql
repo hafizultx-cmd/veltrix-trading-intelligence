@@ -3,6 +3,18 @@
 alter table public.signal_journal
   add column if not exists planned_entry_price numeric(20,8);
 
+do $
+begin
+  if exists (
+    select 1 from public.signal_journal
+    where (status in ('pending-entry','cancelled') and entry_time_utc is not null)
+       or (status not in ('pending-entry','cancelled') and entry_time_utc is null)
+  ) then
+    raise exception 'Cannot migrate signal journal: legacy status and entry timestamp disagree. Reconcile these rows before applying migration 003.';
+  end if;
+end;
+$;
+
 update public.signal_journal
 set planned_entry_price = entry_price
 where planned_entry_price is null;
@@ -32,9 +44,11 @@ alter table public.signal_journal
   add constraint signal_journal_planned_target_order
     check (
       (direction = 'buy' and stop_loss_initial < planned_entry_price
+        and stop_loss_current < planned_entry_price
         and tp1 > planned_entry_price and tp2 > tp1 and tp3 > tp2)
       or
       (direction = 'sell' and stop_loss_initial > planned_entry_price
+        and stop_loss_current > planned_entry_price
         and tp1 < planned_entry_price and tp2 < tp1 and tp3 < tp2)
     ),
   add constraint signal_journal_actual_target_order
