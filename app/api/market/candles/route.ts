@@ -51,12 +51,23 @@ interface IncomingCandle {
   isComplete?: boolean;
 }
 
+interface IncomingSymbolQuote {
+  digits: number;
+  point: number;
+  tradeTickSize: number;
+  tradeTickValue: number;
+  bid: number | null;
+  ask: number | null;
+  tickTimeUtc: string | null;
+}
+
 interface IngestBody {
   symbol: string;
   timeframe: string;
   candles: IncomingCandle[];
   lastTickUtc?: string | null;
   lastCompletedCandleUtc?: string | null;
+  symbolQuote?: IncomingSymbolQuote;
 }
 
 interface FeedStatus {
@@ -103,6 +114,21 @@ function isIncomingCandle(value: unknown): value is IncomingCandle {
     (value.low as number) <= Math.min(value.open as number, value.close as number) &&
     (value.high as number) >= (value.low as number) &&
     value.isComplete === true;
+}
+
+function isIncomingSymbolQuote(value: unknown): value is IncomingSymbolQuote {
+  if (!isRecord(value)) return false;
+  const { digits, point, tradeTickSize, tradeTickValue, bid, ask, tickTimeUtc } = value;
+  const validBidAsk = bid === null && ask === null
+    ? true
+    : typeof bid === "number" && Number.isFinite(bid) && bid > 0 &&
+      typeof ask === "number" && Number.isFinite(ask) && ask >= bid;
+  return Number.isSafeInteger(digits) && (digits as number) >= 0 && (digits as number) <= 12 &&
+    typeof point === "number" && Number.isFinite(point) && point > 0 &&
+    typeof tradeTickSize === "number" && Number.isFinite(tradeTickSize) && tradeTickSize > 0 &&
+    typeof tradeTickValue === "number" && Number.isFinite(tradeTickValue) && tradeTickValue >= 0 &&
+    validBidAsk &&
+    (tickTimeUtc === null || (typeof tickTimeUtc === "string" && Number.isFinite(Date.parse(tickTimeUtc))));
 }
 
 function authorised(request: NextRequest): boolean {
@@ -193,6 +219,14 @@ export async function POST(request: NextRequest) {
     if (body.lastTickUtc && Date.parse(body.lastTickUtc) > nowMs + 120_000) {
       return NextResponse.json({ message: "Last tick timestamp is unexpectedly in the future." }, { status: 400 });
     }
+    if (body.symbolQuote !== undefined &&
+        (body.timeframe !== "M1" || !isIncomingSymbolQuote(body.symbolQuote))) {
+      return NextResponse.json({ message: "Invalid broker symbol quote metadata." }, { status: 400 });
+    }
+    if (body.symbolQuote?.tickTimeUtc &&
+        Date.parse(body.symbolQuote.tickTimeUtc) > nowMs + 120_000) {
+      return NextResponse.json({ message: "Broker quote timestamp is unexpectedly in the future." }, { status: 400 });
+    }
 
     const rows = body.candles.map(c => ({
       symbol: body.symbol,
@@ -213,6 +247,31 @@ export async function POST(request: NextRequest) {
         method: "POST",
         headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
         body: JSON.stringify(rows),
+      });
+    }
+    // Broker metadata and live spread are separate from historical candle spread_points.
+    // Only the M1 publisher heartbeat writes the latest symbol quote snapshot.
+    if (body.symbolQuote) {
+      const quote = body.symbolQuote;
+      await db<null>("market_symbol_quotes?on_conflict=symbol", {
+        method: "POST",
+        headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+        body: JSON.stringify({
+          symbol: body.symbol,
+          digits: quote.digits,
+          point: quote.point,
+          trade_tick_size: quote.tradeTickSize,
+          trade_tick_value: quote.tradeTickValue,
+          bid: quote.bid,
+          ask: quote.ask,
+          live_spread_points: quote.bid !== null && quote.ask !== null
+            ? (quote.ask - quote.bid) / quote.point
+            : null,
+          tick_time_utc: quote.tickTimeUtc
+            ? new Date(quote.tickTimeUtc).toISOString()
+            : null,
+          updated_at: new Date().toISOString(),
+        }),
       });
     }
     // M1 is the publisher heartbeat. Higher-timeframe batches may arrive even when
