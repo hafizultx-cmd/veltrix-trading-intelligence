@@ -21,6 +21,12 @@ export default function Home() {
   const [timeframe, setTimeframe] = useState("M5");
   const [menuOpen, setMenuOpen] = useState(false);
   const [appearance, setAppearance] = useState<"dark" | "light">("dark");
+  const [maOpen, setMaOpen] = useState(false);
+  const [maPeriod, setMaPeriod] = useState(20);
+  const [maShift, setMaShift] = useState(0);
+  const [maMethod, setMaMethod] = useState("Exponential");
+  const [maPrice, setMaPrice] = useState("Close");
+  const [maEnabled, setMaEnabled] = useState(true);
 
   return (
     <main className={`app-shell ${appearance}`}>
@@ -76,11 +82,11 @@ export default function Home() {
               <section className="chart-panel panel">
                 <div className="chart-header">
                   <div className="instrument"><div className="instrument-symbol">Au</div><div><strong>Gold / US Dollar</strong><small>XAUUSD · Spot Gold</small></div><span className="market-tag">PRIMARY</span></div>
-                  <div className="chart-tools"><button className="tool-button"><SlidersHorizontal size={15}/><span>Display</span></button><button className="tool-button"><PanelLeftClose size={15}/></button></div>
+                  <div className="chart-tools"><button className="tool-button" onClick={() => setMaOpen(!maOpen)}><SlidersHorizontal size={15}/><span>Indicators</span></button><button className="tool-button"><PanelLeftClose size={15}/></button></div>
                 </div>
-                <div className="chart-toolbar">
+                {maOpen && <div className="indicator-panel"><div className="indicator-title"><strong>Moving Average</strong><label><input type="checkbox" checked={maEnabled} onChange={e => setMaEnabled(e.target.checked)}/> Enabled</label></div><div className="indicator-grid"><label>Period<input type="number" min="1" max="500" value={maPeriod} onChange={e => setMaPeriod(Math.max(1,Math.min(500,Number(e.target.value)||1)))}/></label><label>Shift<input type="number" min="-500" max="500" value={maShift} onChange={e => setMaShift(Math.max(-500,Math.min(500,Number(e.target.value)||0)))}/></label><label>Method<select value={maMethod} onChange={e => setMaMethod(e.target.value)}><option>Simple</option><option>Exponential</option><option>Smoothed</option><option>Linear Weighted</option></select></label><label>Apply to<select value={maPrice} onChange={e => setMaPrice(e.target.value)}><option>Close</option><option>Open</option><option>High</option><option>Low</option><option>Median</option><option>Typical</option><option>Weighted</option></select></label><label>Timeframe<select defaultValue="All timeframes"><option>All timeframes</option>{timeframes.map(t => <option key={t}>{t}</option>)}</select></label><label>Line colour<input type="color" defaultValue="#d9b66d"/></label><label>Line style<select defaultValue="Solid"><option>Solid</option><option>Dashed</option><option>Dotted</option></select></label></div><p className="indicator-note">MA({maPeriod}) · {maMethod} · {maPrice} · Shift {maShift}. Calculation will use verified MT5 candles when the feed is connected.</p></div>}<div className="chart-toolbar">
                   <div className="timeframes">{timeframes.map(t => <button key={t} className={timeframe === t ? "selected" : ""} onClick={() => setTimeframe(t)}>{t}</button>)}</div>
-                  <div className="chart-tool-label"><Crosshair size={14}/> <span>Crosshair</span></div>
+                  <div className="chart-tool-label"><Crosshair size={14}/> <span>Crosshair</span>{maEnabled && <span className="ma-chip">MA {maPeriod}</span>}</div>
                 </div>
                 <div className="chart-empty">
                   <div className="empty-orbit"><div className="orbit-ring"/><div className="orbit-core"><Activity size={25}/></div></div>
