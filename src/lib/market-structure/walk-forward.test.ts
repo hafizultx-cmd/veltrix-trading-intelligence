@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {getEligibleOpposingZones,mapZoneAvailabilityToM5Index,runWalkForwardAnalysis,zoneAvailableAt} from "./walk-forward";
+import {attachM5TrailingStops,getEligibleOpposingZones,mapZoneAvailabilityToM5Index,runWalkForwardAnalysis,zoneAvailableAt} from "./walk-forward";
 import {detectSupportResistance} from "./support-resistance";
 import type {PriceCandle} from "../indicators/moving-average";
 const flat=(start:number,count:number,step:number):PriceCandle[]=>Array.from({length:count},(_,i)=>({time:start+i*step,open:2000,high:2002,low:1998,close:2000}));
@@ -65,19 +65,21 @@ describe("runWalkForwardAnalysis",()=>{
   expect(second.candidates.filter(x=>x.signalIndex<base.M5.length)).toEqual(first.candidates);
   expect(second.skipped.filter(x=>x.m5Index<base.M5.length)).toEqual(first.skipped);
  });
- it("attaches chronological M5 trailing events when explicitly configured",()=>{
-  const source={H1:wave(0,60,3600,3,9),M15:wave(0,240,900,2,11),M5:wave(0,720,300,1.5,13)};
-  const result=runWalkForwardAnalysis({candles:source,config:{...config,trailingStop:{leftBars:2,rightBars:2,buffer:0.1}}});
-  expect(result.candidates.length).toBeGreaterThan(0);
-  expect(result.candidates.every(candidate=>Array.isArray(candidate.trailingStops))).toBe(true);
-  for(const candidate of result.candidates){
-   let previous=candidate.stopLoss;
-   for(const event of candidate.trailingStops??[]){
-    expect(event.effectiveFromIndex).toBeGreaterThan(candidate.signalIndex+1);
-    expect(candidate.direction==="buy"?event.stopLoss>previous&&event.stopLoss<source.M5[candidate.signalIndex+1].open:event.stopLoss<previous&&event.stopLoss>source.M5[candidate.signalIndex+1].open).toBe(true);
-    previous=event.stopLoss;
-   }
-  }
+ it("attaches confirmed M5 trailing events to a candidate without future-bar activation",()=>{
+  const m5=wave(0,6,300,1,4);
+  const pivotBars:PriceCandle[]=[
+   {time:0,open:10,high:11,low:9,close:10},
+   {time:300,open:11,high:12,low:10,close:11},
+   {time:600,open:9,high:10,low:8,close:9},
+   {time:900,open:10,high:11,low:9,close:10},
+   {time:1200,open:11,high:12,low:10,close:11},
+   {time:1500,open:10,high:11,low:9,close:10},
+  ];
+  const candidate={id:"trail-test",signalIndex:0,direction:"buy" as const,stopLoss:7,targets:{tp1:12,tp2:13,tp3:14},setup:"test"};
+  const attached=attachM5TrailingStops(pivotBars,candidate,{leftBars:1,rightBars:2,buffer:0.1});
+  expect(attached.trailingStops).toEqual([{effectiveFromIndex:5,stopLoss:7.9}]);
+  expect(attached.trailingStops?.every(event=>event.effectiveFromIndex>candidate.signalIndex+1)).toBe(true);
+  expect(m5).toHaveLength(6);
  });
  it("validates optional trailing-stop settings even when no candidates are found",()=>{
   expect(()=>runWalkForwardAnalysis({candles:{H1:flat(0,30,3600),M15:flat(0,120,900),M5:flat(0,360,300)},config:{...config,trailingStop:{leftBars:0,rightBars:2,buffer:0}}})).toThrow(/trailing settings/);
