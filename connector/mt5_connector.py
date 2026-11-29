@@ -1,8 +1,8 @@
-"""Read-only, continuously publishing MetaTrader 5 market-data bridge for VELTRIX.
+"""Read-only, continuously publishing MetaTrader 5 market-data bridge for SPARTAN.
 
 Runs on Windows beside an already logged-in MT5 terminal. It reads quotes and completed
-candles only; it never places orders or modifies an account. Credentials are not accepted
-or stored by this process. Configure the VELTRIX ingest URL and token as environment vars.
+candles only; it never places orders or modifies an account. Configure credentials through
+environment variables; do not hardcode them in this file or commit them to source control.
 """
 from __future__ import annotations
 
@@ -104,7 +104,8 @@ def build_symbol_quote(info: Any, tick: Any | None) -> dict[str, Any]:
 def publish_batch(api_url: str, token: str, symbol: str, timeframe: str,
                   bars: list[dict[str, Any]], last_tick_utc: str | None,
                   last_completed_candle_utc: str | None = None,
-                  symbol_quote: dict[str, Any] | None = None) -> int:
+                  symbol_quote: dict[str, Any] | None = None,
+                  vercel_bypass_secret: str | None = None) -> int:
     payload = {
         "symbol": symbol,
         "timeframe": timeframe,
@@ -114,13 +115,17 @@ def publish_batch(api_url: str, token: str, symbol: str, timeframe: str,
     }
     if symbol_quote is not None:
         payload["symbolQuote"] = symbol_quote
+    headers = {
+        "Authorization": "Bearer " + token,
+        "Content-Type": "application/json",
+    }
+    # Optional Vercel deployment-protection bypass; separate from the ingest token.
+    if vercel_bypass_secret:
+        headers["x-vercel-protection-bypass"] = vercel_bypass_secret
     request = Request(
         api_url + "/api/market/candles",
         data=json.dumps(payload, separators=(",", ":"), allow_nan=False).encode("utf-8"),
-        headers={
-            "Authorization": "Bearer " + token,
-            "Content-Type": "application/json",
-        },
+        headers=headers,
         method="POST",
     )
     for attempt in range(MAX_RETRIES):
@@ -145,6 +150,7 @@ def main() -> int:
     )
     api_url = os.getenv("VELTRIX_API_URL", "").rstrip("/")
     ingest_token = os.getenv("VELTRIX_INGEST_TOKEN", "")
+    vercel_bypass_secret = os.getenv("VERCEL_AUTOMATION_BYPASS_SECRET", "").strip() or None
     if not api_url or not ingest_token:
         logging.error("Set both VELTRIX_API_URL and VELTRIX_INGEST_TOKEN before starting the publisher.")
         return 2
@@ -212,12 +218,15 @@ def main() -> int:
                     if not unseen:
                         if label == "M1" and last_published.get("M1"):
                             heartbeat_candle = utc_iso(last_published["M1"])
-                            publish_batch(api_url, ingest_token, symbol, label, [], last_tick_utc, heartbeat_candle, symbol_quote if label == "M1" else None)
+                            publish_batch(
+                                api_url, ingest_token, symbol, label, [], last_tick_utc,
+                                heartbeat_candle, symbol_quote, vercel_bypass_secret,
+                            )
                         continue
                     latest_completed = unseen[-1]["timeUtc"] if label == "M1" else None
                     accepted = publish_batch(
                         api_url, ingest_token, symbol, label, unseen, last_tick_utc, latest_completed,
-                        symbol_quote if label == "M1" else None,
+                        symbol_quote if label == "M1" else None, vercel_bypass_secret,
                     )
                     last_published[label] = int(datetime.fromisoformat(unseen[-1]["timeUtc"]).timestamp())
                     logging.info("Published %s %s candle(s) for %s.", accepted, label, symbol)
