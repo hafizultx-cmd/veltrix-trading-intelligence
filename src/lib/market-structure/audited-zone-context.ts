@@ -17,8 +17,10 @@ export function buildAuditedZoneContext(
  config:Partial<ZoneInteractionConfig>={}
 ):AuditedZoneContext {
  const evidence=measureZoneInteractions(zone,candles,availableFromIndex,endIndex,config);
- return {zone:{...zone,tests:evidence.tests,independentRejections:evidence.independentRejections,
-  maxReaction:evidence.maxReaction,strength:evidence.independentRejections>=3?"established":
-   evidence.independentRejections===2?"strong":evidence.independentRejections===1?"observed":"candidate"},
+ const rejections=evidence.independentRejections;
+ return {zone:{...zone,tests:evidence.tests,independentRejections:rejections,
+  lastTestIndex:evidence.lastTouchIndex??zone.lastTestIndex,
+  maxReaction:evidence.maxReaction,strength:rejections>=3?"established":
+   rejections===2?"strong":rejections===1?"observed":"candidate"},
   lifecycle,availableFromIndex,evidence};
 }
