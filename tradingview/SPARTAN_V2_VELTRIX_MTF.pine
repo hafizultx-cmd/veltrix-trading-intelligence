@@ -374,10 +374,15 @@ if enableBreakout and barstate.isconfirmed
         if requireRetest
             if bullishReject or bearishReject
                 breakoutRetestConfirmed := true
-            else if bullishFail or bearishFail
+            else
+                // Candle 2 must produce a valid retest + rejection. Any other
+                // outcome invalidates this setup; never leave a stale state
+                // blocking future breakouts.
                 breakoutDir := 0
                 breakoutZone := na
                 breakoutBar := na
+                breakoutTop := na
+                breakoutBot := na
                 breakoutRetestConfirmed := false
         else
             breakoutRetestConfirmed := true
