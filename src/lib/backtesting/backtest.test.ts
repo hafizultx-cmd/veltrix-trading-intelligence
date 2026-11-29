@@ -30,6 +30,13 @@ describe("runBacktest",()=>{
   expect(result.trades[0].legs.map(leg=>leg.allocation)).toEqual([0.5,0.5]);
   expect(result.trades[0].remainingAllocation).toBeCloseTo(0);
  });
+ it("keeps the remainder ambiguous when a later intrabar target and stop share the candle",()=>{
+  const data=bars([[100,101,99.5,100.5],[101,101.5,100.5,101],[102.5,103.2,98,101]]);
+  const result=runBacktest(data,[candidate],config);
+  expect(result.trades[0].status).toBe("ambiguous");
+  expect(result.trades[0].legs.map(leg=>leg.target)).toEqual(["tp1"]);
+  expect(result.trades[0].remainingAllocation).toBeCloseTo(0.5);
+ });
  it("fills a short stop at the worse executable opening price after an upward gap",()=>{
   const short:BacktestCandidate={id:"short-gap",signalIndex:0,direction:"sell",stopLoss:103,targets:{tp1:100,tp2:99,tp3:98},setup:"breakout-retest"};
   const result=runBacktest(bars([[101,102,100,101],[101,102,100.5,101.5],[104,105,97,103]]),[short],config);
