@@ -87,6 +87,18 @@ interface StoredCandle {
   spread_points: number;
 }
 
+interface StoredSymbolQuote {
+  digits: number;
+  point: number;
+  trade_tick_size: number;
+  trade_tick_value: number;
+  bid: number | null;
+  ask: number | null;
+  live_spread_points: number | null;
+  tick_time_utc: string | null;
+  updated_at: string;
+}
+
 function isFreshTimestamp(value: string | null, nowMs: number): boolean {
   if (!value) return false;
   const timestamp = Date.parse(value);
@@ -337,6 +349,17 @@ export async function GET(request: NextRequest) {
     const candles = await db<StoredCandle[]>(
       `market_candles?symbol=eq.${encodeURIComponent(symbol)}&timeframe=eq.${timeframe}&is_complete=eq.true&select=time_utc,open,high,low,close,spread_points&order=time_utc.desc&limit=500`,
     );
+    // Keep candle viewing operational if the optional metadata migration has not
+    // yet been applied to the connected Supabase project.
+    let symbolQuote: StoredSymbolQuote | null = null;
+    try {
+      const quoteRows = await db<StoredSymbolQuote[]>(
+        `market_symbol_quotes?symbol=eq.${encodeURIComponent(symbol)}&select=digits,point,trade_tick_size,trade_tick_value,bid,ask,live_spread_points,tick_time_utc,updated_at&limit=1`,
+      );
+      symbolQuote = quoteRows[0] ?? null;
+    } catch {
+      symbolQuote = null;
+    }
     return NextResponse.json({
       connected: true,
       // Fetch newest closed bars, then restore chronological order for charting.
@@ -352,6 +375,17 @@ export async function GET(request: NextRequest) {
       publisherConnected: true,
       brokerSymbol: symbol,
       latestSpreadPoints: candles.at(-1)?.spread_points ?? null,
+      symbolQuote: symbolQuote ? {
+        digits: symbolQuote.digits,
+        point: symbolQuote.point,
+        tradeTickSize: symbolQuote.trade_tick_size,
+        tradeTickValue: symbolQuote.trade_tick_value,
+        bid: symbolQuote.bid,
+        ask: symbolQuote.ask,
+        liveSpreadPoints: symbolQuote.live_spread_points,
+        tickTimeUtc: symbolQuote.tick_time_utc,
+        updatedAt: symbolQuote.updated_at,
+      } : null,
       quoteFresh: isFreshTimestamp(status.last_tick_utc, now),
       lastTickUtc: status.last_tick_utc,
       lastCompletedCandleUtc: status.last_completed_candle_utc,
