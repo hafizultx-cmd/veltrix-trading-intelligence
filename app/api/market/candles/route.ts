@@ -40,6 +40,7 @@ interface StoredCandle {
   high: number;
   low: number;
   close: number;
+  spread_points: number;
 }
 
 function isFreshTimestamp(value: string | null, nowMs: number): boolean {
@@ -206,7 +207,7 @@ export async function GET(request: NextRequest) {
       }, { status: 503, headers: { "Cache-Control": "no-store" } });
     }
     const candles = await db<StoredCandle[]>(
-      `market_candles?symbol=eq.${encodeURIComponent(symbol)}&timeframe=eq.${timeframe}&is_complete=eq.true&select=time_utc,open,high,low,close&order=time_utc.asc&limit=500`,
+      `market_candles?symbol=eq.${encodeURIComponent(symbol)}&timeframe=eq.${timeframe}&is_complete=eq.true&select=time_utc,open,high,low,close,spread_points&order=time_utc.asc&limit=500`,
     );
     return NextResponse.json({
       connected: true,
@@ -220,6 +221,8 @@ export async function GET(request: NextRequest) {
       // Publisher connectivity and quote freshness are deliberately separate:
       // a healthy terminal can be connected while the broker market is closed.
       publisherConnected: true,
+      brokerSymbol: symbol,
+      latestSpreadPoints: candles.at(-1)?.spread_points ?? null,
       quoteFresh: isFreshTimestamp(status.last_tick_utc, now),
       lastTickUtc: status.last_tick_utc,
       lastCompletedCandleUtc: status.last_completed_candle_utc,
