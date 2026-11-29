@@ -85,6 +85,7 @@ export async function persistJournalEvent(
   if (!isRecord(result) ||
       typeof result.signal_id !== "string" ||
       result.signal_id.toLowerCase() !== previous.id.toLowerCase() ||
+      typeof result.status !== "string" ||
       result.status !== next.status ||
       typeof result.event_time_utc !== "string" ||
       !Number.isFinite(Date.parse(result.event_time_utc))) {
