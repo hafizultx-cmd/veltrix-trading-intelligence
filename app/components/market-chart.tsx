@@ -14,6 +14,8 @@ import { calculateMovingAverage, type AppliedPrice, type MovingAverageMethod, ty
 export type FeedHealth = {
   publisherConnected: boolean;
   quoteFresh: boolean;
+  brokerSymbol: string | null;
+  latestSpreadPoints: number | null;
   lastTickUtc: string | null;
   lastCompletedCandleUtc: string | null;
   lastSyncUtc: string | null;
@@ -37,6 +39,8 @@ type FeedResponse = {
   connected?: boolean;
   publisherConnected?: boolean;
   quoteFresh?: boolean;
+  brokerSymbol?: string | null;
+  latestSpreadPoints?: number | null;
   lastTickUtc?: string | null;
   lastCompletedCandleUtc?: string | null;
   lastSyncUtc?: string | null;
@@ -70,6 +74,8 @@ export default function MarketChart({ timeframe, onFeedHealth, maEnabled, maPeri
         onFeedHealth?.({
           publisherConnected: payload.publisherConnected ?? payload.connected ?? false,
           quoteFresh: payload.quoteFresh ?? false,
+          brokerSymbol: payload.brokerSymbol ?? null,
+          latestSpreadPoints: payload.latestSpreadPoints ?? null,
           lastTickUtc: payload.lastTickUtc ?? null,
           lastCompletedCandleUtc: payload.lastCompletedCandleUtc ?? null,
           lastSyncUtc: payload.lastSyncUtc ?? null,
@@ -86,6 +92,8 @@ export default function MarketChart({ timeframe, onFeedHealth, maEnabled, maPeri
           onFeedHealth?.({
             publisherConnected: false,
             quoteFresh: false,
+            brokerSymbol: null,
+            latestSpreadPoints: null,
             lastTickUtc: null,
             lastCompletedCandleUtc: null,
             lastSyncUtc: null,
