@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {runWalkForwardAnalysis} from "./walk-forward";
+import {mapZoneAvailabilityToM5Index,runWalkForwardAnalysis} from "./walk-forward";
 import type {PriceCandle} from "../indicators/moving-average";
 const flat=(start:number,count:number,step:number):PriceCandle[]=>Array.from({length:count},(_,i)=>({time:start+i*step,open:2000,high:2002,low:1998,close:2000}));
 const config={
@@ -10,12 +10,16 @@ const config={
  minReactionDistance:0.5,separationBars:3,
 };
 describe("runWalkForwardAnalysis",()=>{
+ it("excludes an M5 candle that opened before a zone became knowable",()=>{
+  const bars=flat(0,5,300);
+  expect(mapZoneAvailabilityToM5Index(bars,600)).toBe(2);
+  expect(mapZoneAvailabilityToM5Index(bars,601)).toBe(3);
+ });
  it("fails closed on flat data with insufficient structure",()=>{
   const result=runWalkForwardAnalysis({candles:{H1:flat(0,30,3600),M15:flat(0,120,900),M5:flat(0,360,300)},config});
-  expect(result.candidates).toHaveLength(0);
-  expect(result.skipped.length).toBeGreaterThan(0);
+  expect(result.candidates).toHaveLength(0);expect(result.skipped.length).toBeGreaterThan(0);
  });
- it("keeps all earlier replay outputs unchanged when later M5 data is appended",()=>{
+ it("keeps earlier replay outputs unchanged when later M5 data is appended",()=>{
   const base={H1:flat(0,30,3600),M15:flat(0,120,900),M5:flat(0,360,300)};
   const first=runWalkForwardAnalysis({candles:base,config});
   const future=flat(108000,20,300).map(c=>({...c,high:c.high+100,low:c.low-100}));
@@ -25,7 +29,6 @@ describe("runWalkForwardAnalysis",()=>{
   expect(second.skipped.filter(x=>x.m5Index<base.M5.length)).toEqual(first.skipped);
  });
  it("rejects non-chronological source candles",()=>{
-  const m5=flat(0,12,300).reverse();
-  expect(()=>runWalkForwardAnalysis({candles:{H1:flat(0,4,3600),M15:flat(0,12,900),M5:m5},config})).toThrow(/M5 must be chronological/);
+  expect(()=>runWalkForwardAnalysis({candles:{H1:flat(0,4,3600),M15:flat(0,12,900),M5:flat(0,12,300).reverse()},config})).toThrow(/M5 must be chronological/);
  });
 });
