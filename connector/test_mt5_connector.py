@@ -2,7 +2,7 @@
 import unittest
 from types import SimpleNamespace
 
-from mt5_connector import completed_bars, resolve_symbol, utc_iso
+from mt5_connector import build_symbol_quote, completed_bars, resolve_symbol, utc_iso
 
 
 class FakeMT5:
@@ -57,6 +57,26 @@ class ConnectorTests(unittest.TestCase):
 
     def test_empty_history_is_safe(self):
         self.assertEqual(completed_bars(FakeMT5(["XAUUSD"]), "XAUUSD", 1, 10), [])
+
+    def test_symbol_quote_uses_broker_point_for_live_spread(self):
+        info = SimpleNamespace(
+            digits=3, point=0.001, trade_tick_size=0.001, trade_tick_value=1.0
+        )
+        tick = SimpleNamespace(bid=2650.125, ask=2650.145, time=1795900000)
+        quote = build_symbol_quote(info, tick)
+        self.assertEqual(quote["digits"], 3)
+        self.assertAlmostEqual(quote["liveSpreadPoints"], 20.0)
+        self.assertEqual(quote["tickTimeUtc"], utc_iso(1795900000))
+
+    def test_symbol_quote_does_not_invent_spread_without_valid_bid_ask(self):
+        info = SimpleNamespace(
+            digits=2, point=0.01, trade_tick_size=0.01, trade_tick_value=1.0
+        )
+        tick = SimpleNamespace(bid=0.0, ask=0.0, time=1795900000)
+        quote = build_symbol_quote(info, tick)
+        self.assertIsNone(quote["bid"])
+        self.assertIsNone(quote["ask"])
+        self.assertIsNone(quote["liveSpreadPoints"])
 
     def test_utc_timestamp_conversion_is_explicit(self):
         self.assertTrue(utc_iso(0).endswith("+00:00"))
