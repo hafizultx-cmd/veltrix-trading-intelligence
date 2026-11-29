@@ -22,7 +22,7 @@ export interface BacktestTrade {
   id:string; setup:string; direction:TradeDirection; signalIndex:number; entryIndex:number;
   signalClose:number; entryPrice:number; initialStop:number;
   status:BacktestExitReason; exitIndex:number|null; legs:BacktestExitLeg[];
-  grossPips:number|null; netPips:number|null; barsHeld:number|null; notes:string[];
+  remainingAllocation:number; grossPips:number|null; netPips:number|null; barsHeld:number|null; notes:string[];
 }
 export interface BacktestSummary {
   totalCandidates:number; enteredTrades:number; rejectedCandidates:number; wins:number; losses:number;
@@ -74,8 +74,8 @@ function validateCandidate(x:BacktestCandidate,candles:PriceCandle[],pipSize:num
  * Candle-based, chronological backtest. Candle OHLC is treated as mid-price.
  * Entry is the next candle open; exits are evaluated on executable bid/ask
  * approximations using half-spread plus adverse slippage. If stop and any
- * target occur in one candle, the trade is marked ambiguous and excluded from
- * win/loss/P&L metrics rather than guessing intrabar order.
+ * target occur in one candle, the unresolved remainder is marked ambiguous;
+ * earlier realised allocations remain in portfolio P&L.
  */
 export function runBacktest(candles:PriceCandle[],candidates:BacktestCandidate[],config:BacktestConfig):BacktestResult {
   validateCandles(candles);validateConfig(config);
@@ -136,7 +136,7 @@ export function runBacktest(candles:PriceCandle[],candidates:BacktestCandidate[]
     const gross=legs.reduce((sum,leg)=>sum+leg.grossPips*leg.allocation,0);
     const costs=config.commissionPipsRoundTurn*closedAllocation;
     const net=legs.reduce((sum,leg)=>sum+leg.netPips*leg.allocation,0)-costs;
-    trades.push({id:candidate.id,setup:candidate.setup,direction:candidate.direction,signalIndex:candidate.signalIndex,entryIndex,signalClose,entryPrice,initialStop:candidate.stopLoss,status,exitIndex,legs,grossPips:closedAllocation>0?gross:null,netPips:closedAllocation>0?net:null,barsHeld:exitIndex===null?null:exitIndex-entryIndex,notes});
+    trades.push({id:candidate.id,setup:candidate.setup,direction:candidate.direction,signalIndex:candidate.signalIndex,entryIndex,signalClose,entryPrice,initialStop:candidate.stopLoss,status,exitIndex,legs,remainingAllocation:Math.max(0,remaining),grossPips:closedAllocation>0?gross:null,netPips:closedAllocation>0?net:null,barsHeld:exitIndex===null?null:exitIndex-entryIndex,notes});
   }
   // Portfolio P&L includes every realised allocation, even if the remaining
   // position later becomes ambiguous or is still open at the end of the data.
@@ -166,7 +166,8 @@ export function runBacktest(candles:PriceCandle[],candidates:BacktestCandidate[]
   }
   const closedInExitOrder=[...completed].sort((a,b)=>
     (Math.max(...a.legs.map(l=>l.exitIndex),a.entryIndex))-
-    (Math.max(...b.legs.map(l=>l.exitIndex),b.entryIndex))
+    (Math.max(...b.legs.map(l=>l.exitIndex),b.entryIndex)) ||
+    a.signalIndex-b.signalIndex
   );
   let lossStreak=0,maxConsecutiveLosses=0;
   for(const trade of closedInExitOrder){
@@ -188,7 +189,8 @@ export function runBacktest(candles:PriceCandle[],candidates:BacktestCandidate[]
     "Target allocations are explicitly configured and must sum to 100%; no partial-exit allocation is assumed.",
     "Commission is supplied as round-turn pips per fully allocated trade; swap, financing, latency and market impact are not modeled.",
     "Only one pre-TP2 entry is allowed at a time; a new candidate may be considered from the candle where TP2 is reached while the TP3 runner remains open. Ambiguous outcomes halt subsequent candidates pending manual review.",
-    "Unclosed remainder at end of data is not liquidated; any previously realised partial exits remain included in realised P&L.",
+    "Unclosed or ambiguous remainder is not liquidated; previously realised partial exits remain in portfolio P&L and drawdown, but unresolved trades are excluded from decisive performance statistics.",
+    "Reaching TP2 unlocks the next signal opportunity even when its configured allocation is zero; same-candle stop/target ambiguity still blocks later candidates.",
     "This engine is a deterministic research harness, not evidence of a profitable strategy or a live execution simulator.",
   ]};
 }
