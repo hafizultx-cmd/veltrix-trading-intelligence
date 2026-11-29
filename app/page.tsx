@@ -89,12 +89,7 @@ export default function Home() {
                   <div className="timeframes">{timeframes.map(t => <button key={t} className={timeframe === t ? "selected" : ""} onClick={() => setTimeframe(t)}>{t}</button>)}</div>
                   <div className="chart-tool-label"><Crosshair size={14}/> <span>Crosshair</span>{maEnabled && <span className="ma-chip">MA {maPeriod}</span>}</div>
                 </div>
-                <div className="chart-empty">
-                  <div className="empty-orbit"><div className="orbit-ring"/><div className="orbit-core"><Activity size={25}/></div></div>
-                  <h2>Awaiting market data</h2>
-                  <p>Connect your authorised HFM MT5 feed to display live candles, price levels and structural zones.</p>
-                  <div className="empty-meta"><span className="pulse-dot"/> NO MARKET DATA <span className="meta-divider"/> {timeframe} VIEW SELECTED</div>
-                </div>
+                <MarketChart timeframe={timeframe} maEnabled={maEnabled} maPeriod={maPeriod} maShift={maShift} maMethod={maMethod} maPrice={maPrice}/>
                 <div className="chart-footer"><span><span className="legend-dot gold"/> Relevant structural zones</span><span><span className="legend-dot green"/> BUY</span><span><span className="legend-dot red"/> SELL</span><span className="chart-footer-note">No synthetic candles displayed</span></div>
               </section>
 

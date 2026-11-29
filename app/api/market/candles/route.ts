@@ -96,9 +96,13 @@ export async function GET(request: NextRequest) {
   const timeframe = request.nextUrl.searchParams.get("timeframe") ?? "M5";
   if (!timeframes.has(timeframe)) return NextResponse.json({ connected: false, candles: [], message: "Unsupported timeframe." }, { status: 400 });
   try {
-    const symbol = request.nextUrl.searchParams.get("symbol") ?? "XAUUSD";
-    const statusRows = await db(`market_feed_status?symbol=eq.${encodeURIComponent(symbol)}&select=*&limit=1`);
+    const requestedSymbol = request.nextUrl.searchParams.get("symbol");
+    const statusQuery = requestedSymbol
+      ? `market_feed_status?symbol=eq.${encodeURIComponent(requestedSymbol)}&select=*&limit=1`
+      : "market_feed_status?symbol=like.XAUUSD*&select=*&order=updated_at.desc&limit=1";
+    const statusRows = await db(statusQuery);
     const status = statusRows?.[0];
+    const symbol = requestedSymbol ?? status?.symbol ?? "XAUUSD";
     const stale = !status?.last_successful_sync_utc || Date.now() - Date.parse(status.last_successful_sync_utc) > staleAfterMs;
     if (!status?.connected || stale) {
       return NextResponse.json({ connected: false, candles: [], message: stale ? "Market feed is stale or has not connected." : "Market feed is disconnected." }, { status: 503, headers: { "Cache-Control": "no-store" } });
