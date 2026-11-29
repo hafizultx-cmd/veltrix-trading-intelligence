@@ -136,24 +136,30 @@ export async function POST(request: NextRequest) {
         body: JSON.stringify(rows),
       });
     }
-    const completedRows = rows.filter(row => row.is_complete);
-    await db<null>("market_feed_status?on_conflict=symbol", {
-      method: "POST",
-      headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
-      body: JSON.stringify({
-        symbol: body.symbol,
-        connected: true,
-        last_tick_utc: body.lastTickUtc ?? null,
-        ...(body.timeframe === "M1" ? {
+    // M1 is the publisher heartbeat. Higher-timeframe batches may arrive even when
+    // the M1 stream is stalled, so they must never refresh terminal/feed health.
+    if (body.timeframe === "M1") {
+      const completedRows = rows.filter(row => row.is_complete);
+      await db<null>("market_feed_status?on_conflict=symbol", {
+        method: "POST",
+        headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+        body: JSON.stringify({
+          symbol: body.symbol,
+          connected: true,
+          last_tick_utc: body.lastTickUtc ?? null,
           last_completed_candle_utc: body.lastCompletedCandleUtc
             ? new Date(body.lastCompletedCandleUtc).toISOString()
             : completedRows.at(-1)?.time_utc ?? undefined,
-        } : {}),
-        last_successful_sync_utc: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      }),
+          last_successful_sync_utc: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        }),
+      });
+    }
+    return NextResponse.json({
+      accepted: rows.length,
+      heartbeat: rows.length === 0,
+      healthUpdated: body.timeframe === "M1",
     });
-    return NextResponse.json({ accepted: rows.length, heartbeat: rows.length === 0 });
   } catch (error) {
     return NextResponse.json({ message: error instanceof Error ? error.message : "Feed ingest failed." }, { status: 400 });
   }
