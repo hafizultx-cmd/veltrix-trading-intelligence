@@ -12,7 +12,8 @@ create table if not exists public.market_symbol_quotes (
   tick_time_utc timestamptz,
   updated_at timestamptz not null default now(),
   check ((bid is null and ask is null and live_spread_points is null) or
-         (bid > 0 and ask >= bid and live_spread_points >= 0))
+         (bid is not null and ask is not null and bid > 0 and ask >= bid and
+          live_spread_points is not null and live_spread_points >= 0))
 );
 
 create index if not exists market_symbol_quotes_updated
