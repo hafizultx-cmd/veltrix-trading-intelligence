@@ -34,8 +34,9 @@ Do not copy illustrative settings into a live or historical HFM test without ver
 4. Target legs are realised conservatively at the target level plus adverse exit slippage, even when the open gaps beyond the target; no price improvement is assumed. A stop exit uses the stop level plus adverse exit slippage unless price gaps through it at the candle open; then the worse executable opening price is used before adverse slippage.
 5. Only one candidate may be active before TP2. A new candidate is permitted from the candle where TP2 is reached while the TP3 runner remains open, even if the configured TP2 allocation is zero. If a stop and any unprocessed target are both reachable in the same candle, the trade is ambiguous. An ambiguous outcome halts later candidates for manual review.
 6. A remaining open position at end-of-data is not force-liquidated. Previously realised partial exits remain in realised P&L.
-7. Swap, financing, variable intrabar spread, latency, market impact, partial-fill behavior, broker stop-distance rules, session/news filters, and dynamic M5 trailing-stop events are not yet modeled.
-8. The summary is price-pip based, not account-currency return. It does not model lot sizing or account equity exposure.
+7. Optional precomputed M5 swing-stop events can be supplied per candidate. Each event has an `effectiveFromIndex` (the candle open where the confirmed swing stop becomes active) and a `stopLoss` price. It activates only after TP1 was reached on an earlier candle, must tighten the existing stop, and must remain on the protective side of entry. The backtester validates and applies these events but does not derive swing confirmations from raw candles; upstream confirmation and timestamp mapping remain required.
+8. Swap, financing, variable intrabar spread, latency, market impact, partial-fill behavior, broker stop-distance rules, and session/news filters are not yet modeled.
+9. The summary is price-pip based, not account-currency return. It does not model lot sizing or account equity exposure.
 
 ## Returned metrics
 
