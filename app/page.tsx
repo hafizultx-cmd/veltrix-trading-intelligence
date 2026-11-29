@@ -64,7 +64,7 @@ export default function Home() {
           </nav>
           <div className="sidebar-spacer"/>
           <div className="workspace-label">SYSTEM</div>
-          <button className="nav-item" className={`nav-item ${activeNav === "Settings" ? "active" : ""}`} onClick={() => { setActiveNav("Settings"); setMenuOpen(false); }}><Settings2 size={17}/><span>Settings</span></button>
+          <button className={`nav-item ${activeNav === "Settings" ? "active" : ""}`} onClick={() => { setActiveNav("Settings"); setMenuOpen(false); }}><Settings2 size={17}/><span>Settings</span></button>
           <div className="sidebar-footer">
             <div className="secure-icon"><ShieldCheck size={16}/></div>
             <div><strong>Owner workspace</strong><small>Administrative access</small></div>
