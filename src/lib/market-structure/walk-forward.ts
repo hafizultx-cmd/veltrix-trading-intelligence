@@ -49,6 +49,11 @@ export function getEligibleOpposingZones(
  return contexts.filter(x=>x.lifecycle==="active"&&x.zone.side===opposingSide&&x.zone.strength!=="candidate")
   .map(x=>x.zone);
 }
+export function attachM5TrailingStops(
+ candles:PriceCandle[],candidate:BacktestCandidate,config:M5TrailingConfig,
+):BacktestCandidate {
+ return {...candidate,trailingStops:deriveM5TrailingStops(candles,candidate,config)};
+}
 export function zoneAvailableAt(zone:StructuralZone,m15:PriceCandle[],rightBars:number):number|null {
  // A clustered zone's current bounds include every accepted pivot through lastTestIndex.
  // Do not replay earlier M5 candles against bounds that were only known after a later pivot.
@@ -94,7 +99,7 @@ export function runWalkForwardAnalysis(input:WalkForwardInput):WalkForwardResult
    if(signalIndex<0)continue;
    const backtestCandidate:BacktestCandidate={id:`wf-${signalIndex}-${candidate.setup}-${candidate.zoneId}`,signalIndex,direction:candidate.direction,
     stopLoss:p.stopLoss,targets:{tp1:p.targets.tp1.price,tp2:p.targets.tp2.price,tp3:p.targets.tp3.price},setup:candidate.setup};
-   if(config.trailingStop)backtestCandidate.trailingStops=deriveM5TrailingStops(candles.M5,backtestCandidate,config.trailingStop);
+   if(config.trailingStop)Object.assign(backtestCandidate,attachM5TrailingStops(candles.M5,backtestCandidate,config.trailingStop));
    candidates.push(backtestCandidate);
    approved++;
   }
