@@ -154,16 +154,19 @@ export function runBacktest(candles:PriceCandle[],candidates:BacktestCandidate[]
   const decisive=wins+losses;
   // Realised drawdown follows the actual exit chronology, including partial
   // exits from overlapping runners. Signal order is not necessarily exit order.
-  const realisedEvents=trades
-    .flatMap(t=>t.legs.map((leg,index)=>({
-      exitIndex:leg.exitIndex,
-      order:index,
-      contribution:leg.netPips*leg.allocation-config.commissionPipsRoundTurn*leg.allocation,
-    })))
-    .sort((a,b)=>a.exitIndex-b.exitIndex||a.order-b.order);
+  const realisedByCandle=new Map<number,number>();
+  for(const trade of trades){
+    for(const leg of trade.legs){
+      const contribution=leg.netPips*leg.allocation-config.commissionPipsRoundTurn*leg.allocation;
+      realisedByCandle.set(leg.exitIndex,(realisedByCandle.get(leg.exitIndex)??0)+contribution);
+    }
+  }
+  // OHLC data cannot establish the intrabar order of exits from different
+  // trades on the same candle. Aggregate those realised cashflows at candle
+  // granularity instead of inventing a favourable or adverse sequence.
   let equity=0,peak=0,maxDrawdownPips=0;
-  for(const event of realisedEvents){
-    equity+=event.contribution;
+  for(const [,contribution] of [...realisedByCandle].sort((a,b)=>a[0]-b[0])){
+    equity+=contribution;
     peak=Math.max(peak,equity);
     maxDrawdownPips=Math.max(maxDrawdownPips,peak-equity);
   }
