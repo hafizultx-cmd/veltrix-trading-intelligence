@@ -31,7 +31,8 @@ export default function Home() {
   const [maLineStyle, setMaLineStyle] = useState("Solid");
   const [maEnabled, setMaEnabled] = useState(true);
   const [feedHealth, setFeedHealth] = useState<FeedHealth>({
-    publisherConnected: false, quoteFresh: false, lastTickUtc: null,
+    publisherConnected: false, quoteFresh: false, brokerSymbol: null,
+    latestSpreadPoints: null, lastTickUtc: null,
     lastCompletedCandleUtc: null, lastSyncUtc: null,
   });
 
@@ -88,7 +89,7 @@ export default function Home() {
             <div className="terminal-grid">
               <section className="chart-panel panel">
                 <div className="chart-header">
-                  <div className="instrument"><div className="instrument-symbol">Au</div><div><strong>Gold / US Dollar</strong><small>XAUUSD · Spot Gold</small></div><span className="market-tag">PRIMARY</span></div>
+                  <div className="instrument"><div className="instrument-symbol">Au</div><div><strong>Gold / US Dollar</strong><small>{feedHealth.brokerSymbol ?? "XAUUSD · awaiting broker symbol"}</small></div><span className="market-tag">PRIMARY</span></div>
                   <div className="chart-tools"><button className="tool-button" onClick={() => setMaOpen(!maOpen)}><SlidersHorizontal size={15}/><span>Indicators</span></button><button className="tool-button"><PanelLeftClose size={15}/></button></div>
                 </div>
                 {maOpen && <div className="indicator-panel"><div className="indicator-title"><strong>Moving Average</strong><label><input type="checkbox" checked={maEnabled} onChange={e => setMaEnabled(e.target.checked)}/> Enabled</label></div><div className="indicator-grid"><label>Period<input type="number" min="1" max="500" value={maPeriod} onChange={e => setMaPeriod(Math.max(1,Math.min(500,Number(e.target.value)||1)))}/></label><label>Shift<input type="number" min="-500" max="500" value={maShift} onChange={e => setMaShift(Math.max(-500,Math.min(500,Number(e.target.value)||0)))}/></label><label>Method<select value={maMethod} onChange={e => setMaMethod(e.target.value)}><option>Simple</option><option>Exponential</option><option>Smoothed</option><option>Linear Weighted</option></select></label><label>Apply to<select value={maPrice} onChange={e => setMaPrice(e.target.value)}><option>Close</option><option>Open</option><option>High</option><option>Low</option><option>Median</option><option>Typical</option><option>Weighted</option></select></label><label>Timeframe<select value={maTimeframe} onChange={e => setMaTimeframe(e.target.value)}><option>All timeframes</option>{timeframes.map(t => <option key={t}>{t}</option>)}</select></label><label>Line colour<input type="color" value={maColor} onChange={e => setMaColor(e.target.value)}/></label><label>Line style<select value={maLineStyle} onChange={e => setMaLineStyle(e.target.value)}><option>Solid</option><option>Dashed</option><option>Dotted</option></select></label></div><p className="indicator-note">MA({maPeriod}) · {maMethod} · {maPrice} · Shift {maShift}. Calculation will use verified MT5 candles when the feed is connected.</p></div>}<div className="chart-toolbar">
@@ -114,7 +115,7 @@ export default function Home() {
                   <div className="health-row"><span>Last completed candle</span><strong>{feedHealth.lastCompletedCandleUtc ? new Date(feedHealth.lastCompletedCandleUtc).toLocaleString() : "—"}</strong></div>
                   <div className="health-row"><span>Last tick</span><strong>{feedHealth.lastTickUtc ? new Date(feedHealth.lastTickUtc).toLocaleString() : "—"}</strong></div>
                   <div className="health-row"><span>Quote freshness</span><strong className={feedHealth.quoteFresh ? "online-text" : "offline-text"}>{feedHealth.quoteFresh ? "Fresh" : "Stale / unavailable"}</strong></div>
-                  <div className="health-row"><span>Spread</span><strong>—</strong></div>
+                  <div className="health-row"><span>Last {timeframe} bar spread</span><strong>{feedHealth.latestSpreadPoints === null ? "—" : `${feedHealth.latestSpreadPoints} points`}</strong></div>
                   <div className="health-row"><span>Last sync</span><strong>{feedHealth.lastSyncUtc ? new Date(feedHealth.lastSyncUtc).toLocaleString() : "—"}</strong></div>
                 </section>
               </aside>
