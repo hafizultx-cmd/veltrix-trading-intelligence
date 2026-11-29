@@ -19,6 +19,11 @@ export type FeedHealth = {
   lastTickUtc: string | null;
   lastCompletedCandleUtc: string | null;
   lastSyncUtc: string | null;
+  digits: number | null;
+  point: number | null;
+  bid: number | null;
+  ask: number | null;
+  liveSpreadPoints: number | null;
 };
 
 type Props = {
@@ -44,6 +49,17 @@ type FeedResponse = {
   lastTickUtc?: string | null;
   lastCompletedCandleUtc?: string | null;
   lastSyncUtc?: string | null;
+  symbolQuote?: {
+    digits: number;
+    point: number;
+    tradeTickSize: number;
+    tradeTickValue: number;
+    bid: number | null;
+    ask: number | null;
+    liveSpreadPoints: number | null;
+    tickTimeUtc: string | null;
+    updatedAt: string;
+  } | null;
   message?: string;
 };
 
@@ -79,6 +95,11 @@ export default function MarketChart({ timeframe, onFeedHealth, maEnabled, maPeri
           lastTickUtc: payload.lastTickUtc ?? null,
           lastCompletedCandleUtc: payload.lastCompletedCandleUtc ?? null,
           lastSyncUtc: payload.lastSyncUtc ?? null,
+          digits: payload.symbolQuote?.digits ?? null,
+          point: payload.symbolQuote?.point ?? null,
+          bid: payload.symbolQuote?.bid ?? null,
+          ask: payload.symbolQuote?.ask ?? null,
+          liveSpreadPoints: payload.symbolQuote?.liveSpreadPoints ?? null,
         });
         if (!response.ok || !payload.connected || !payload.candles?.length) {
           setCandles([]);
@@ -97,6 +118,11 @@ export default function MarketChart({ timeframe, onFeedHealth, maEnabled, maPeri
             lastTickUtc: null,
             lastCompletedCandleUtc: null,
             lastSyncUtc: null,
+            digits: null,
+            point: null,
+            bid: null,
+            ask: null,
+            liveSpreadPoints: null,
           });
           setCandles([]);
           setFeedMessage("Market data endpoint is unavailable. No sample candles are displayed.");
