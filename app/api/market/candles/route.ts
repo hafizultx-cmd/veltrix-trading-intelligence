@@ -29,6 +29,8 @@ interface IngestBody {
 interface FeedStatus {
   symbol: string;
   connected: boolean;
+  last_tick_utc: string | null;
+  last_completed_candle_utc: string | null;
   last_successful_sync_utc: string | null;
 }
 
@@ -38,6 +40,14 @@ interface StoredCandle {
   high: number;
   low: number;
   close: number;
+}
+
+function isFreshTimestamp(value: string | null, nowMs: number): boolean {
+  if (!value) return false;
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) &&
+    nowMs - timestamp >= 0 &&
+    nowMs - timestamp <= staleAfterMs;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -181,8 +191,13 @@ export async function GET(request: NextRequest) {
     const statusRows = await db<FeedStatus[]>(statusQuery);
     const status = statusRows[0];
     const symbol = requestedSymbol ?? status?.symbol ?? "XAUUSD";
-    const stale = !status?.last_successful_sync_utc ||
-      Date.now() - Date.parse(status.last_successful_sync_utc) > staleAfterMs;
+    const now = Date.now();
+    const lastSyncMs = status?.last_successful_sync_utc
+      ? Date.parse(status.last_successful_sync_utc)
+      : Number.NaN;
+    const stale = !Number.isFinite(lastSyncMs) ||
+      now - lastSyncMs > staleAfterMs ||
+      lastSyncMs - now > staleAfterMs;
     if (!status?.connected || stale) {
       return NextResponse.json({
         connected: false,
@@ -202,6 +217,12 @@ export async function GET(request: NextRequest) {
         low: c.low,
         close: c.close,
       })),
+      // Publisher connectivity and quote freshness are deliberately separate:
+      // a healthy terminal can be connected while the broker market is closed.
+      publisherConnected: true,
+      quoteFresh: isFreshTimestamp(status.last_tick_utc, now),
+      lastTickUtc: status.last_tick_utc,
+      lastCompletedCandleUtc: status.last_completed_candle_utc,
       lastSyncUtc: status.last_successful_sync_utc,
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
