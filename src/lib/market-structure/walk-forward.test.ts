@@ -1,5 +1,6 @@
 import {describe,expect,it} from "vitest";
-import {mapZoneAvailabilityToM5Index,runWalkForwardAnalysis} from "./walk-forward";
+import {mapZoneAvailabilityToM5Index,runWalkForwardAnalysis,zoneAvailableAt} from "./walk-forward";
+import {detectSupportResistance} from "./support-resistance";
 import type {PriceCandle} from "../indicators/moving-average";
 const flat=(start:number,count:number,step:number):PriceCandle[]=>Array.from({length:count},(_,i)=>({time:start+i*step,open:2000,high:2002,low:1998,close:2000}));
 const config={
@@ -14,6 +15,15 @@ describe("runWalkForwardAnalysis",()=>{
   const bars=flat(0,5,300);
   expect(mapZoneAvailabilityToM5Index(bars,600)).toBe(2);
   expect(mapZoneAvailabilityToM5Index(bars,601)).toBe(3);
+ });
+ it("delays a clustered zone until its latest contributing pivot is confirmed",()=>{
+  const highs=[10,12,15,12,10,11,15,12,10,11,15,12,10];
+  const lows=highs.map(()=>5);
+  const closes=highs.map((h,i)=>i===3||i===7||i===11?10:h-0.2);
+  const m15=highs.map((high,i)=>({time:i*900,open:closes[i],high,low:lows[i],close:closes[i]}));
+  const [zone]=detectSupportResistance(m15,{leftBars:1,rightBars:1,tolerance:0.25,minBarsBetweenTests:3,minRejectionDistance:1});
+  expect(zone.lastTestIndex).toBe(10);
+  expect(zoneAvailableAt(zone,m15,1)).toBe(12*900);
  });
  it("fails closed on flat data with insufficient structure",()=>{
   const result=runWalkForwardAnalysis({candles:{H1:flat(0,30,3600),M15:flat(0,120,900),M5:flat(0,360,300)},config});

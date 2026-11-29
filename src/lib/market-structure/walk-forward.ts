@@ -34,8 +34,10 @@ export function mapZoneAvailabilityToM5Index(m5:PriceCandle[],availableAtUtc:num
  if(!Number.isFinite(availableAtUtc))throw new Error("Zone availability timestamp must be finite.");
  return m5.findIndex(c=>c.time>=availableAtUtc);
 }
-function zoneAvailableAt(zone:StructuralZone,m15:PriceCandle[],rightBars:number):number|null {
- const confirmation=m15[zone.firstTestIndex+rightBars];
+export function zoneAvailableAt(zone:StructuralZone,m15:PriceCandle[],rightBars:number):number|null {
+ // A clustered zone's current bounds include every accepted pivot through lastTestIndex.
+ // Do not replay earlier M5 candles against bounds that were only known after a later pivot.
+ const confirmation=m15[zone.lastTestIndex+rightBars];
  return confirmation?confirmation.time+DURATIONS.M15:null;
 }
 /** Historical replay using only fully closed H1/M15/M5 data at each M5 close.
