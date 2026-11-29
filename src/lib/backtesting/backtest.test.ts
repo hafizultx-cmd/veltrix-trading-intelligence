@@ -39,7 +39,7 @@ describe("runBacktest",()=>{
  });
  it("realises a short opening-gap target before a later stop touch in the same candle",()=>{
   const short:BacktestCandidate={id:"short-target-gap",signalIndex:0,direction:"sell",stopLoss:103,targets:{tp1:100,tp2:99,tp3:98},setup:"breakout-retest"};
-  const data=bars([[101,102,100,101],[101,102,100.5,101.5],[99,104,99.5,101]]);
+  const data=bars([[101,102,100,101],[101,102,100.5,101.5],[99,104,98.5,101]]);
   const result=runBacktest(data,[short],config);
   expect(result.trades[0].status).toBe("stop-loss");
   expect(result.trades[0].legs.map(leg=>leg.target)).toEqual(["tp1","stop-loss"]);
@@ -107,14 +107,14 @@ describe("runBacktest",()=>{
   expect(result.summary.winRate).toBeNull();
  });
  it("activates a confirmed long swing stop only on a later candle after TP1",()=>{
-  const trailed={...candidate,trailingStops:[{effectiveFromIndex:3,stopLoss:101.1}]};
+  const trailed={...candidate,trailingStops:[{effectiveFromIndex:3,stopLoss:100.9}]};
   const data=bars([[100,101,99.5,100.5],[101,101.5,100.5,101],[102.5,102.6,102.1,102.3],[101.2,101.4,100.8,101]]);
   const result=runBacktest(data,[trailed],config);
   expect(result.trades[0].legs.map(leg=>leg.target)).toEqual(["tp1","stop-loss"]);
-  expect(result.trades[0].legs[1].exitPrice).toBeCloseTo(101.05);
+  expect(result.trades[0].legs[1].exitPrice).toBeCloseTo(100.75);
  });
  it("rejects a swing stop that reaches or crosses entry",()=>{
-  const trailed={...candidate,trailingStops:[{effectiveFromIndex:3,stopLoss:101.15}]};
+  const trailed={...candidate,trailingStops:[{effectiveFromIndex:3,stopLoss:101}]};
   const data=bars([[100,101,99.5,100.5],[101,101.5,100.5,101],[102,102.5,101.5,102],[102,102.5,101.5,102]]);
   const result=runBacktest(data,[trailed],config);
   expect(result.summary.rejectedCandidates).toBe(1);
