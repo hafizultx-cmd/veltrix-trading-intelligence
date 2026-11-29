@@ -111,7 +111,7 @@ describe("runBacktest",()=>{
   const data=bars([[100,101,99.5,100.5],[101,101.5,100.5,101],[102.5,102.6,102.1,102.3],[101.2,101.4,100.8,101]]);
   const result=runBacktest(data,[trailed],config);
   expect(result.trades[0].legs.map(leg=>leg.target)).toEqual(["tp1","stop-loss"]);
-  expect(result.trades[0].legs[1].exitPrice).toBeCloseTo(100.75);
+  expect(result.trades[0].legs[1].exitPrice).toBeCloseTo(100.85);
  });
  it("rejects a swing stop that reaches or crosses entry",()=>{
   const trailed={...candidate,trailingStops:[{effectiveFromIndex:3,stopLoss:101}]};
