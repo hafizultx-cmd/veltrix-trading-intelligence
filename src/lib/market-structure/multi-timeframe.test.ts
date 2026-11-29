@@ -8,6 +8,15 @@ describe("multi-timeframe closed candle handling",()=>{
   expect(getClosedCandles(candles,"M5",1_700_000_900)).toHaveLength(3);
   expect(getClosedCandles(candles,"M5",1_700_000_899)).toHaveLength(2);
  });
+ it.each([
+  ["M5",300],["M15",900],["H1",3600],
+ ] as const)("applies the completed-candle boundary for %s", (timeframe,duration)=>{
+  const start=1_700_000_000;
+  const candles=flatBars(2,start,duration);
+  expect(getClosedCandles(candles,timeframe,start+duration)).toHaveLength(1);
+  expect(getClosedCandles(candles,timeframe,start+duration-1)).toHaveLength(0);
+  expect(getClosedCandles(candles,timeframe,start+duration*2)).toHaveLength(2);
+ });
  it("rejects unordered candles",()=>{
   const candles=flatBars(3,1_700_000_000,300).reverse();
   expect(()=>getClosedCandles(candles,"M5",1_700_010_000)).toThrow(/ordered/);
