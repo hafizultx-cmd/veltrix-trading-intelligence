@@ -36,10 +36,25 @@ def utc_iso(epoch_seconds: int | float | None) -> str | None:
     return datetime.fromtimestamp(epoch_seconds, tz=timezone.utc).isoformat()
 
 
-def resolve_symbol(mt5: Any) -> str | None:
+def resolve_symbol(mt5: Any, configured_symbol: str | None = None) -> str | None:
     available = {item.name for item in (mt5.symbols_get() or ())}
+    if configured_symbol:
+        if configured_symbol not in available or not configured_symbol.upper().startswith("XAUUSD"):
+            raise RuntimeError(
+                f"Configured symbol {configured_symbol!r} is not an available XAUUSD instrument in Market Watch."
+            )
+        return configured_symbol
+
     exact = next((name for name in SYMBOL_CANDIDATES if name in available), None)
-    return exact or next((name for name in sorted(available) if name.upper().startswith("XAUUSD")), None)
+    if exact:
+        return exact
+
+    suffixed = sorted(name for name in available if name.upper().startswith("XAUUSD"))
+    if len(suffixed) > 1:
+        raise RuntimeError(
+            "Multiple broker XAUUSD symbols are available. Set VELTRIX_MT5_SYMBOL to the exact HFM Market Watch symbol."
+        )
+    return suffixed[0] if suffixed else None
 
 
 def completed_bars(mt5: Any, symbol: str, timeframe: int, count: int) -> list[dict[str, Any]]:
@@ -126,6 +141,7 @@ def main() -> int:
         logging.exception("MetaTrader5 package is unavailable.")
         return 3
 
+    configured_symbol = os.getenv("VELTRIX_MT5_SYMBOL", "").strip() or None
     last_published: dict[str, int] = {}
     initialized = False
     try:
@@ -141,7 +157,7 @@ def main() -> int:
                 if terminal is None or not terminal.connected:
                     raise RuntimeError("MT5 terminal is disconnected from its broker.")
 
-                symbol = resolve_symbol(mt5)
+                symbol = resolve_symbol(mt5, configured_symbol)
                 if not symbol:
                     raise RuntimeError("No XAUUSD-prefixed instrument found in Market Watch.")
                 if not mt5.symbol_select(symbol, True):
@@ -152,6 +168,10 @@ def main() -> int:
                 if info is None:
                     raise RuntimeError(f"Symbol metadata unavailable for {symbol}.")
                 last_tick_utc = utc_iso(tick.time) if tick is not None else None
+                logging.debug(
+                    "Resolved %s metadata: digits=%s point=%s tick_size=%s tick_value=%s",
+                    symbol, info.digits, info.point, info.trade_tick_size, info.trade_tick_value,
+                )
 
                 for label, constant_name in TIMEFRAMES.items():
                     bars = completed_bars(mt5, symbol, getattr(mt5, constant_name), HISTORY_BARS)
