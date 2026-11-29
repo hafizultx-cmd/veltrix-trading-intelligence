@@ -110,7 +110,7 @@ export function runBacktest(candles:PriceCandle[],candidates:BacktestCandidate[]
       const pending=hitTargets.filter(t=>config.targetAllocations[t.target]>0);
       // A target crossed at the executable candle open is known to precede
       // later intrabar movement. Other target touches remain unordered.
-      const certainTargets=stopHit?gapTargets:pending;
+      const certainTargets=stopHit?gapTargets:[];
       for(const t of certainTargets){
         const allocation=Math.min(remaining,config.targetAllocations[t.target]);
         if(allocation<=0)continue;
