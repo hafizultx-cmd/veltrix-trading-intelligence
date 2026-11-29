@@ -341,12 +341,12 @@ if enableBreakout and barstate.isconfirmed
     // Start a fresh breakout state only if no setup is waiting.
     if breakoutDir == 0 and array.size(zTop) > 0
         for i = 0 to array.size(zTop) - 1
-            if f_isStrong(i) and not array.get(zBroken, i)
+            if f_isStrong(i)
                 int typ = array.get(zType, i)
                 float top = array.get(zTop, i)
                 float bot = array.get(zBot, i)
-                bool brokeUp = typ == 1 and close > top + breakBuffer and close[1] <= top + breakBuffer
-                bool brokeDown = typ == -1 and close < bot - breakBuffer and close[1] >= bot - breakBuffer
+                bool brokeUp = typ == 1 and (requireCloseBeyondZone ? close > top + breakBuffer : high > top + breakBuffer) and close[1] <= top + breakBuffer
+                bool brokeDown = typ == -1 and (requireCloseBeyondZone ? close < bot - breakBuffer : low < bot - breakBuffer) and close[1] >= bot - breakBuffer
                 if brokeUp
                     breakoutDir := 1
                     breakoutZone := i
