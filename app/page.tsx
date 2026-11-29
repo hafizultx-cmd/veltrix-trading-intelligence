@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import MarketChart from "./components/market-chart";
 import {
   Activity, BarChart3, Bell, BookOpen, ChevronDown, CircleHelp, Command,
   Crosshair, Gauge, Menu, Moon, PanelLeftClose, Settings2, ShieldCheck,
