@@ -17,8 +17,6 @@ pivotRight = input.int(2, "Pivot bars right", minval=1, maxval=10, group=groupSR
 zoneWidthPips = input.float(10.0, "Zone width (pips)", minval=0.1, step=0.1, group=groupSR)
 mergeTolerancePips = input.float(12.0, "Zone merge tolerance (pips)", minval=0.1, step=0.1, group=groupSR)
 reactionDistancePips = input.float(15.0, "Minimum reaction distance (pips)", minval=0.1, step=0.1, group=groupSR)
-majorMovePips = input.float(30.0, "Major swing displacement (pips)", minval=1.0, step=1.0, group=groupSR)
-majorLookback = input.int(12, "Major swing measurement bars", minval=3, maxval=50, group=groupSR)
 minStrongRejections = input.int(2, "Rejections for strong zone", minval=1, maxval=5, group=groupSR)
 maxZones = input.int(40, "Maximum stored zones", minval=10, maxval=80, group=groupSR)
 originMultiplier = input.float(2.0, "Displacement/origin range multiplier", minval=1.2, step=0.1, group=groupSR)
@@ -94,7 +92,6 @@ mtfSellGrade = mtfSellA ? "A" : mtfSellB ? "B" : "—"
 zoneHalf = zoneWidthPips * pipSize * 0.5
 mergeTol = mergeTolerancePips * pipSize
 reactionDist = reactionDistancePips * pipSize
-majorMove = majorMovePips * pipSize
 breakBuffer = breakoutBufferPips * pipSize
 rangeEdge = rangeEdgePips * pipSize
 preferredSL = preferredSLPips * pipSize
@@ -147,17 +144,6 @@ f_confluence(_i) =>
 
 f_isStrong(_i) =>
     array.get(zRejects, _i) >= minStrongRejections
-
-f_zoneExistsNear(_price, _type) =>
-    bool found = false
-    if array.size(zTop) > 0
-        for j = 0 to array.size(zTop) - 1
-            if array.get(zType, j) == _type
-                float mid = (array.get(zTop, j) + array.get(zBot, j)) * 0.5
-                if math.abs(mid - _price) <= mergeTol
-                    found := true
-                    break
-    found
 
 // ----------------------------- Zone creation helper ------------------------
 // Returns nothing; arrays are mutated in place.
