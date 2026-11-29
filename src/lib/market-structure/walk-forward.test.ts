@@ -26,7 +26,7 @@ describe("eligible opposing target zones",()=>{
    {zone:makeZone("support","support"),lifecycle:"active"},
   ];
   expect(getEligibleOpposingZones(contexts,"buy").map(z=>z.id)).toEqual(["active"]);
-  expect(getEligibleOpposingZones(contexts,"sell")).toEqual([]);
+  expect(getEligibleOpposingZones(contexts,"sell").map(z=>z.id)).toEqual(["support"]);
  });
 });
 
