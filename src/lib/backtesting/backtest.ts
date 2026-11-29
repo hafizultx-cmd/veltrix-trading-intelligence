@@ -206,7 +206,7 @@ export function runBacktest(candles:PriceCandle[],candidates:BacktestCandidate[]
   },assumptions:[
     "Input OHLC candles are treated as mid-price; spread is applied symmetrically as half-spread at entry and exit trigger checks.",
     "Entry occurs at the next candle open, with adverse half-spread and configured per-side slippage; exit fills also include configured adverse slippage.",
-    "Stop/target levels are evaluated using executable bid/ask approximations; a stop and target in one candle is ambiguous unless the candle opens through the stop, in which case the opening gap establishes stop-first chronology.",
+    "Stop/target levels are evaluated using executable bid/ask approximations; when a candle opens through a target before later reaching the stop, the opening gap establishes target-first chronology for that allocation. Remaining intrabar target/stop ordering is ambiguous; a candle opening through the stop establishes stop-first chronology.",
     "A stop gapped through at the candle open is filled from the worse executable opening price plus adverse slippage, not optimistically at the stop level.",
     "Target allocations are explicitly configured and must sum to 100%; no partial-exit allocation is assumed.",
     "Commission is supplied as round-turn pips per fully allocated trade; swap, financing, latency and market impact are not modeled.",
