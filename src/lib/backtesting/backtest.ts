@@ -100,8 +100,10 @@ export function runBacktest(candles:PriceCandle[],candidates:BacktestCandidate[]
       const executableOpen=candidate.direction==="buy"?candles[i].open-half:candles[i].open+half;
       const gapThroughStop=stopHit&&(candidate.direction==="buy"?executableOpen<=candidate.stopLoss:executableOpen>=candidate.stopLoss);
       const targets=(["tp1","tp2","tp3"] as const).map(t=>({target:t,price:candidate.targets[t],hit:candidate.direction==="buy"?range.high>=candidate.targets[t]:range.low<=candidate.targets[t]}));
-      const pending=targets.filter(t=>t.hit&&config.targetAllocations[t.target]>0&&!legs.some(l=>l.target===t.target));
-      if(stopHit&&pending.length&&!gapThroughStop){
+      const hitTargets=targets.filter(t=>t.hit&&!legs.some(l=>l.target===t.target));
+      if(hitTargets.some(t=>t.target==="tp2")&&tp2ReachedAt===null)tp2ReachedAt=i;
+      const pending=hitTargets.filter(t=>config.targetAllocations[t.target]>0);
+      if(stopHit&&hitTargets.length&&!gapThroughStop){
         status="ambiguous";exitIndex=i;notes.push("Stop and one or more targets were reachable in the same OHLC candle; intrabar order is unknowable.");break;
       }
       if(stopHit){
@@ -115,7 +117,6 @@ export function runBacktest(candles:PriceCandle[],candidates:BacktestCandidate[]
         status="stop-loss";exitIndex=i;remaining=0;break;
       }
       for(const t of pending){
-        if(t.target==="tp2"&&tp2ReachedAt===null)tp2ReachedAt=i;
         const allocation=Math.min(remaining,config.targetAllocations[t.target]);
         if(allocation<=0)continue;
         const exitPrice=adverseExit(t.price,candidate.direction,config.slippagePricePerSide);
