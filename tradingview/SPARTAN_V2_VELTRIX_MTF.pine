@@ -45,7 +45,7 @@ rangeEdgePips = input.float(8.0, "Range entry distance from zone (pips)", minval
 groupRisk = "Risk / Target"
 preferredSLPips = input.float(50.0, "Preferred SL reference (pips)", minval=1.0, step=1.0, group=groupRisk)
 slBufferPips = input.float(2.0, "Structural SL buffer (pips)", minval=0.0, step=0.1, group=groupRisk)
-minimumTPPips = input.float(50.0, "Minimum TP distance (pips)", minval=1.0, step=1.0, group=groupRisk)
+minimumTPPips = input.float(20.0, "TP1 fixed distance (pips)", minval=1.0, step=1.0, group=groupRisk)
 minimumRR = input.float(1.0, "Minimum displayed R:R", minval=0.1, step=0.1, group=groupRisk)
 
 // ----------------------------- Display -------------------------------------
@@ -395,7 +395,7 @@ if enableBreakout and barstate.isconfirmed
         breakoutRetestConfirmed := false
 
 // ----------------------------- Target / SL helpers --------------------------
-f_findTarget(_entry, _direction) =>
+f_findQualifiedTarget(_entry, _direction, _beyond) =>
     float bestTarget = na
     float bestDistance = na
     if array.size(zTop) > 0
@@ -403,14 +403,25 @@ f_findTarget(_entry, _direction) =>
             int typ = array.get(zType, j)
             float top = array.get(zTop, j)
             float bot = array.get(zBot, j)
-            bool isOpposing = (_direction == 1 and typ == 1 and top > _entry) or (_direction == -1 and typ == -1 and bot < _entry)
-            if isOpposing
-                float candidate = _direction == 1 ? bot : top
+            bool qualified = array.get(zStrength, j) >= 2 and not array.get(zBroken, j)
+            bool opposing = (_direction == 1 and typ == 1) or (_direction == -1 and typ == -1)
+            float candidate = _direction == 1 ? bot : top
+            bool beyond = _direction == 1 ? candidate > _beyond : candidate < _beyond
+            if qualified and opposing and beyond
                 float dist = math.abs(candidate - _entry)
-                if dist >= minimumTP and (na(bestDistance) or dist < bestDistance)
+                if na(bestDistance) or dist < bestDistance
                     bestDistance := dist
                     bestTarget := candidate
     bestTarget
+
+f_findTargets(_entry, _direction) =>
+    float tp1 = _entry + _direction * 20.0 * pipSize
+    float structuralTP2 = f_findQualifiedTarget(_entry, _direction, tp1)
+    float tp2 = na(structuralTP2) ? _entry + _direction * 35.0 * pipSize : structuralTP2
+    float structuralTP3 = f_findQualifiedTarget(_entry, _direction, tp2)
+    float fallbackTP3 = _entry + _direction * 50.0 * pipSize
+    float tp3 = not na(structuralTP3) ? structuralTP3 : (_direction == 1 ? fallbackTP3 > tp2 : fallbackTP3 < tp2) ? fallbackTP3 : na
+    [tp1, tp2, tp3]
 
 f_findSL(_entry, _direction, _zoneTop, _zoneBot) =>
     float structural = _direction == 1 ? _zoneBot - slBuffer : _zoneTop + slBuffer
@@ -529,15 +540,17 @@ plotshape(showSignals and continuationBuySignal, title="VELTRIX Continuation BUY
 plotshape(showSignals and continuationSellSignal, title="VELTRIX Continuation SELL", text="CONT\nSELL", style=shape.labeldown, location=location.abovebar, color=color.new(color.maroon, 0), textcolor=color.white, size=size.tiny)
 
 // ----------------------------- Trade information labels --------------------
-f_showTradeLabel(_title, _entry, _sl, _tp, _zoneTop, _zoneBot, _zoneIndex, _isBuy) =>
+f_showTradeLabel(_title, _entry, _sl, _tp1, _tp2, _tp3, _zoneTop, _zoneBot, _zoneIndex, _isBuy) =>
     float risk = math.abs(_entry - _sl)
-    float reward = na(_tp) ? na : math.abs(_tp - _entry)
-    float rr = na(reward) or risk == 0.0 ? na : reward / risk
+    float reward1 = na(_tp1) ? na : math.abs(_tp1 - _entry)
+    float rr1 = na(reward1) or risk == 0.0 ? na : reward1 / risk
     int conf = na(_zoneIndex) ? 0 : f_confluence(_zoneIndex)
     string confText = showConfluence ? "\nConfluence: " + str.tostring(conf) : ""
-    string tpText = na(_tp) ? "TP: no ≥ minimum zone" : "TP: " + str.tostring(_tp, format.mintick) + "  (" + str.tostring(reward / pipSize, "#.0") + " pips)"
-    string rrText = na(rr) ? "R:R: n/a" : "R:R: 1:" + str.tostring(rr, "#.00")
-    string txt = "SPARTAN V2 " + _title + confText + "\nEntry: " + str.tostring(_entry, format.mintick) + "\nSL: " + str.tostring(_sl, format.mintick) + "\n" + tpText + "\n" + rrText
+    string tp1Text = "TP1: " + str.tostring(_tp1, format.mintick) + " (20 pips)"
+    string tp2Text = "TP2: " + str.tostring(_tp2, format.mintick) + (na(f_findQualifiedTarget(_entry, _isBuy ? 1 : -1, _tp1)) ? " (35-pip fallback)" : " (qualified zone)")
+    string tp3Text = na(_tp3) ? "TP3: n/a — no valid level beyond TP2" : "TP3: " + str.tostring(_tp3, format.mintick)
+    string rrText = na(rr1) ? "TP1 R:R: n/a" : "TP1 R:R: 1:" + str.tostring(rr1, "#.00")
+    string txt = "SPARTAN V2 " + _title + confText + "\nEntry: " + str.tostring(_entry, format.mintick) + "\nSL: " + str.tostring(_sl, format.mintick) + "\n" + tp1Text + "\n" + tp2Text + "\n" + tp3Text + "\n" + rrText
     label.new(bar_index, _isBuy ? low : high, txt, style=_isBuy ? label.style_label_up : label.style_label_down, textcolor=color.white, color=_isBuy ? color.new(color.lime, 15) : color.new(color.red, 15), size=size.small)
 
 if showTradeLevels and barstate.isconfirmed
@@ -545,52 +558,52 @@ if showTradeLevels and barstate.isconfirmed
         int zi = breakoutSignalZone
         float e = close
         float st = f_findSL(e, 1, array.get(zTop, zi), array.get(zBot, zi))
-        float tp = f_findTarget(e, 1)
-        f_showTradeLabel("BUY — BREAKOUT/RETEST", e, st, tp, array.get(zTop, zi), array.get(zBot, zi), zi, true)
+        [floatTp1, floatTp2, floatTp3] = f_findTargets(e, 1)
+        f_showTradeLabel("BUY — BREAKOUT/RETEST", e, st, floatTp1, floatTp2, floatTp3, array.get(zTop, zi), array.get(zBot, zi), zi, true)
     if breakoutSignalSell and not na(breakoutSignalZone)
         int zi = breakoutSignalZone
         float e = close
         float st = f_findSL(e, -1, array.get(zTop, zi), array.get(zBot, zi))
-        float tp = f_findTarget(e, -1)
-        f_showTradeLabel("SELL — BREAKOUT/RETEST", e, st, tp, array.get(zTop, zi), array.get(zBot, zi), zi, false)
+        [floatTp1, floatTp2, floatTp3] = f_findTargets(e, -1)
+        f_showTradeLabel("SELL — BREAKOUT/RETEST", e, st, floatTp1, floatTp2, floatTp3, array.get(zTop, zi), array.get(zBot, zi), zi, false)
     if rangeBuySignal and not na(rangeBuyZone)
         int zi = rangeBuyZone
         float e = close
         float st = f_findSL(e, 1, array.get(zTop, zi), array.get(zBot, zi))
-        float tp = f_findTarget(e, 1)
-        f_showTradeLabel("BUY — RANGE", e, st, tp, array.get(zTop, zi), array.get(zBot, zi), zi, true)
+        [floatTp1, floatTp2, floatTp3] = f_findTargets(e, 1)
+        f_showTradeLabel("BUY — RANGE", e, st, floatTp1, floatTp2, floatTp3, array.get(zTop, zi), array.get(zBot, zi), zi, true)
     if rangeSellSignal and not na(rangeSellZone)
         int zi = rangeSellZone
         float e = close
         float st = f_findSL(e, -1, array.get(zTop, zi), array.get(zBot, zi))
-        float tp = f_findTarget(e, -1)
-        f_showTradeLabel("SELL — RANGE", e, st, tp, array.get(zTop, zi), array.get(zBot, zi), zi, false)
+        [floatTp1, floatTp2, floatTp3] = f_findTargets(e, -1)
+        f_showTradeLabel("SELL — RANGE", e, st, floatTp1, floatTp2, floatTp3, array.get(zTop, zi), array.get(zBot, zi), zi, false)
 
 if showTradeLevels and barstate.isconfirmed
     if sweepBuySignal and not na(sweepBuyZone)
         int zi = sweepBuyZone
         float e = close
         float st = f_findSL(e, 1, array.get(zTop, zi), array.get(zBot, zi))
-        float tp = f_findTarget(e, 1)
-        f_showTradeLabel("BUY — SWEEP/RECLAIM", e, st, tp, array.get(zTop, zi), array.get(zBot, zi), zi, true)
+        [floatTp1, floatTp2, floatTp3] = f_findTargets(e, 1)
+        f_showTradeLabel("BUY — SWEEP/RECLAIM", e, st, floatTp1, floatTp2, floatTp3, array.get(zTop, zi), array.get(zBot, zi), zi, true)
     if sweepSellSignal and not na(sweepSellZone)
         int zi = sweepSellZone
         float e = close
         float st = f_findSL(e, -1, array.get(zTop, zi), array.get(zBot, zi))
-        float tp = f_findTarget(e, -1)
-        f_showTradeLabel("SELL — SWEEP/RECLAIM", e, st, tp, array.get(zTop, zi), array.get(zBot, zi), zi, false)
+        [floatTp1, floatTp2, floatTp3] = f_findTargets(e, -1)
+        f_showTradeLabel("SELL — SWEEP/RECLAIM", e, st, floatTp1, floatTp2, floatTp3, array.get(zTop, zi), array.get(zBot, zi), zi, false)
     if continuationBuySignal and not na(continuationBuyZone)
         int zi = continuationBuyZone
         float e = close
         float st = f_findSL(e, 1, array.get(zTop, zi), array.get(zBot, zi))
-        float tp = f_findTarget(e, 1)
-        f_showTradeLabel("BUY — BREAKOUT CONTINUATION", e, st, tp, array.get(zTop, zi), array.get(zBot, zi), zi, true)
+        [floatTp1, floatTp2, floatTp3] = f_findTargets(e, 1)
+        f_showTradeLabel("BUY — BREAKOUT CONTINUATION", e, st, floatTp1, floatTp2, floatTp3, array.get(zTop, zi), array.get(zBot, zi), zi, true)
     if continuationSellSignal and not na(continuationSellZone)
         int zi = continuationSellZone
         float e = close
         float st = f_findSL(e, -1, array.get(zTop, zi), array.get(zBot, zi))
-        float tp = f_findTarget(e, -1)
-        f_showTradeLabel("SELL — BREAKOUT CONTINUATION", e, st, tp, array.get(zTop, zi), array.get(zBot, zi), zi, false)
+        [floatTp1, floatTp2, floatTp3] = f_findTargets(e, -1)
+        f_showTradeLabel("SELL — BREAKOUT CONTINUATION", e, st, floatTp1, floatTp2, floatTp3, array.get(zTop, zi), array.get(zBot, zi), zi, false)
 
 // ----------------------------- Status table ---------------------------------
 var table status = table.new(position.top_right, 2, 12, border_width=1)
