@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {mapZoneAvailabilityToM5Index,runWalkForwardAnalysis,zoneAvailableAt} from "./walk-forward";
+import {getEligibleOpposingZones,mapZoneAvailabilityToM5Index,runWalkForwardAnalysis,zoneAvailableAt} from "./walk-forward";
 import {detectSupportResistance} from "./support-resistance";
 import type {PriceCandle} from "../indicators/moving-average";
 const flat=(start:number,count:number,step:number):PriceCandle[]=>Array.from({length:count},(_,i)=>({time:start+i*step,open:2000,high:2002,low:1998,close:2000}));
@@ -15,7 +15,7 @@ const config={
  entrySetups:{retestTolerance:0.5,sweepPenetration:0.1,rejectionCloseFraction:0.65,continuationLookback:3},
  minReactionDistance:0.5,separationBars:3,
 };
-describe("runWalkForwardAnalysis",()=>{
+describe("eligible opposing target zones",()=>{\n const makeZone=(id:string,side:"support"|"resistance",strength:"candidate"|"observed"|"strong"|"established"="strong")=>({id,side,lower:2000,upper:2001,center:2000.5,tests:2,independentRejections:2,strength,firstTestIndex:1,lastTestIndex:5,maxReaction:2});\n it("uses only active qualified opposing zones",()=>{\n  const contexts=[\n   {zone:makeZone("active","resistance"),lifecycle:"active"},\n   {zone:makeZone("broken","resistance"),lifecycle:"broken"},\n   {zone:makeZone("flipped","resistance"),lifecycle:"flipped"},\n   {zone:makeZone("candidate","resistance","candidate"),lifecycle:"active"},\n   {zone:makeZone("support","support"),lifecycle:"active"},\n  ];\n  expect(getEligibleOpposingZones(contexts,"buy").map(z=>z.id)).toEqual(["active"]);\n  expect(getEligibleOpposingZones(contexts,"sell")).toEqual([]);\n });\n});\n\ndescribe("runWalkForwardAnalysis",()=>{
  it("excludes an M5 candle that opened before a zone became knowable",()=>{
   const bars=flat(0,5,300);
   expect(mapZoneAvailabilityToM5Index(bars,600)).toBe(2);
