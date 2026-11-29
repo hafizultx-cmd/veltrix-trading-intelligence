@@ -106,7 +106,7 @@ export function runBacktest(candles:PriceCandle[],candidates:BacktestCandidate[]
         const gross=(candidate.direction==="buy"?candidate.stopLoss-entryPrice:entryPrice-candidate.stopLoss)/config.pipSize;
         const exitPrice=adverseExit(candidate.stopLoss,candidate.direction,config.slippagePricePerSide);
         const netGross=(candidate.direction==="buy"?exitPrice-entryPrice:entryPrice-exitPrice)/config.pipSize;
-        legs.push({target:"stop-loss",allocation:remaining,exitPrice,grossPips:gross,netPips:netGross});
+        legs.push({target:"stop-loss",allocation:remaining,exitPrice,grossPips:gross,netPips:netGross,exitIndex:i});
         status="stop-loss";exitIndex=i;remaining=0;break;
       }
       for(const t of pending){
@@ -116,7 +116,7 @@ export function runBacktest(candles:PriceCandle[],candidates:BacktestCandidate[]
         const exitPrice=adverseExit(t.price,candidate.direction,config.slippagePricePerSide);
         const gross=(candidate.direction==="buy"?t.price-entryPrice:entryPrice-t.price)/config.pipSize;
         const netGross=(candidate.direction==="buy"?exitPrice-entryPrice:entryPrice-exitPrice)/config.pipSize;
-        legs.push({target:t.target,allocation,exitPrice,grossPips:gross,netPips:netGross});
+        legs.push({target:t.target,allocation,exitPrice,grossPips:gross,netPips:netGross,exitIndex:i});
         remaining-=allocation;
       }
       if(remaining<=1e-10){status=legs.at(-1)?.target??"tp3";exitIndex=i;break;}
