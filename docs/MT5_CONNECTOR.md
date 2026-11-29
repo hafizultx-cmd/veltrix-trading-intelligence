@@ -1,27 +1,37 @@
-# MT5 connector probe (read-only)
+# MT5 connector (read-only continuous publisher)
 
 ## Host requirements
 - Windows PC/VPS with the broker's MetaTrader 5 desktop terminal installed and already logged in.
-- Python 3.10+ and the official `MetaTrader5` Python package.
-- XAUUSD visible in Market Watch (the script also searches XAUUSD-prefixed broker suffixes).
+- Python 3.10+ and the official \`MetaTrader5\` Python package.
+- The XAUUSD instrument visible in Market Watch. The connector resolves exact \`XAUUSD\` or \`GOLD\` first, then an XAUUSD-prefixed broker suffix.
 
-Install and run:
+## Configure
 
-```powershell
+Install dependencies:
+
+\`\`\`powershell
 py -m pip install -r connector/requirements.txt
+\`\`\`
+
+Set the application endpoint and ingest token in the Windows environment. Do not commit the token or place it in source control:
+
+\`\`\`powershell
+$env:VELTRIX_API_URL = "https://YOUR-DEPLOYED-HOST"
+$env:VELTRIX_INGEST_TOKEN = "YOUR-INGEST-TOKEN"
+$env:VELTRIX_POLL_SECONDS = "5"
 py connector/mt5_connector.py
-```
+\`\`\`
 
-The script attaches to the currently running terminal session. It does not request or store
-MT5 passwords, call `order_send`, modify positions, or place trades. It emits a JSON
-snapshot with resolved symbol metadata, latest tick, and up to 300 bars per supported
-timeframe. All timestamps are converted to UTC.
+The URL must be HTTPS. The publisher sends an initial history batch (up to 300 completed bars per timeframe), then only newly completed candles. It polls all supported timeframes every 5 seconds by default. Configure 2–60 seconds with \`VELTRIX_POLL_SECONDS\`.
 
-## Safety and limitations
-- Read-only market-data probe only; no web transport, database writes, retries, or background service yet.
-- The current candle returned at position zero may still be forming. Downstream analysis must
-  explicitly discard it and use only completed candles.
-- Broker suffixes are detected from the terminal's available symbols, not hardcoded.
-- Tick size/value, point and digits are broker metadata. Do not assume a universal XAUUSD pip.
-- Do not publish terminal account details or raw connector output.
-- Confirm broker terms permit any redistribution before sharing data with student accounts.
+## Data and safety behaviour
+- Attaches to the already running terminal session; it does not request or store MT5 passwords.
+- Reads symbol metadata, latest tick timestamp and completed candles for M1/M5/M15/M30/H1/H4.
+- Excludes the current forming candle (MT5 position zero); only closed candles are published.
+- Retries each failed HTTP publish up to three times with bounded backoff, then reconnects to the terminal on the next loop.
+- Logs operational status only; it does not print account details or raw market snapshots.
+- Contains no \`order_send\`, order placement, position modification or account modification logic.
+- Uses the broker-provided symbol name, digits, point, tick size and tick value. No universal XAUUSD pip convention is assumed.
+- MT5 epoch candle/tick timestamps are converted to UTC.
+- The bridge requires a reachable deployed API with matching Supabase environment variables and ingest token. This repository alone does not establish a live connection.
+- Confirm HFM's applicable terms permit onward redistribution before enabling student access to the feed.

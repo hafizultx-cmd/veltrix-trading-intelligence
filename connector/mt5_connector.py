@@ -1,17 +1,19 @@
-"""Read-only MetaTrader 5 market-data probe for VELTRIX.
+"""Read-only, continuously publishing MetaTrader 5 market-data bridge for VELTRIX.
 
-Runs on Windows where the MetaTrader5 terminal package and a running terminal exist.
-It attaches to the currently open terminal session; it does not accept/store credentials
-and contains no order placement or account modification calls.
+Runs on Windows beside an already logged-in MT5 terminal. It reads quotes and completed
+candles only; it never places orders or modifies an account. Credentials are not accepted
+or stored by this process. Configure the VELTRIX ingest URL and token as environment vars.
 """
 from __future__ import annotations
 
 import json
+import logging
 import os
-from urllib.request import Request, urlopen
-from urllib.error import URLError, HTTPError
+import time
 from datetime import datetime, timezone
 from typing import Any
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 TIMEFRAMES = {
     "M1": "TIMEFRAME_M1",
@@ -22,6 +24,10 @@ TIMEFRAMES = {
     "H4": "TIMEFRAME_H4",
 }
 SYMBOL_CANDIDATES = ("XAUUSD", "GOLD")
+HISTORY_BARS = 300
+DEFAULT_POLL_SECONDS = 5.0
+REQUEST_TIMEOUT_SECONDS = 15
+MAX_RETRIES = 3
 
 
 def utc_iso(epoch_seconds: int | float | None) -> str | None:
@@ -30,157 +36,149 @@ def utc_iso(epoch_seconds: int | float | None) -> str | None:
     return datetime.fromtimestamp(epoch_seconds, tz=timezone.utc).isoformat()
 
 
-def json_safe(value: Any) -> Any:
-    if hasattr(value, "_asdict"):
-        return {key: json_safe(item) for key, item in value._asdict().items()}
-    if isinstance(value, dict):
-        return {key: json_safe(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [json_safe(item) for item in value]
-    return value
+def resolve_symbol(mt5: Any) -> str | None:
+    available = {item.name for item in (mt5.symbols_get() or ())}
+    exact = next((name for name in SYMBOL_CANDIDATES if name in available), None)
+    return exact or next((name for name in sorted(available) if name.upper().startswith("XAUUSD")), None)
+
+
+def completed_bars(mt5: Any, symbol: str, timeframe: int, count: int) -> list[dict[str, Any]]:
+    rates = mt5.copy_rates_from_pos(symbol, timeframe, 0, count + 1)
+    if rates is None:
+        raise RuntimeError(f"MT5 candle request failed: {mt5.last_error()}")
+    # MT5 position zero is the still-forming bar; returned records are oldest-to-newest.
+    closed = rates[:-1]
+    bars = []
+    for row in closed:
+        bars.append({
+            "timeUtc": utc_iso(int(row["time"])),
+            "open": float(row["open"]),
+            "high": float(row["high"]),
+            "low": float(row["low"]),
+            "close": float(row["close"]),
+            "tickVolume": int(row["tick_volume"]),
+            "spreadPoints": int(row["spread"]),
+            "isComplete": True,
+        })
+    return bars
+
+
+def publish_batch(api_url: str, token: str, symbol: str, timeframe: str,
+                  bars: list[dict[str, Any]], last_tick_utc: str | None) -> int:
+    payload = {
+        "symbol": symbol,
+        "timeframe": timeframe,
+        "lastTickUtc": last_tick_utc,
+        "candles": bars,
+    }
+    request = Request(
+        api_url + "/api/market/candles",
+        data=json.dumps(payload, separators=(",", ":"), allow_nan=False).encode("utf-8"),
+        headers={
+            "Authorization": "Bearer " + token,
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    for attempt in range(MAX_RETRIES):
+        try:
+            with urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+                result = json.loads(response.read())
+                accepted = result.get("accepted")
+                if response.status < 200 or response.status >= 300 or not isinstance(accepted, int):
+                    raise RuntimeError("Ingest endpoint returned an unexpected response.")
+                return accepted
+        except (HTTPError, URLError, TimeoutError, OSError, ValueError, RuntimeError) as exc:
+            if attempt + 1 == MAX_RETRIES:
+                raise RuntimeError(f"Publish failed after {MAX_RETRIES} attempts: {exc}") from exc
+            time.sleep(min(2 ** attempt, 8))
+    return 0
 
 
 def main() -> int:
-    try:
-        import MetaTrader5 as mt5
-    except ImportError:
-        print(json.dumps({
-            "connected": False,
-            "message": "MetaTrader5 Python package is not installed. Install it on the Windows MT5 host.",
-        }))
+    logging.basicConfig(
+        level=os.getenv("VELTRIX_LOG_LEVEL", "INFO").upper(),
+        format="%(asctime)s %(levelname)s %(message)s",
+    )
+    api_url = os.getenv("VELTRIX_API_URL", "").rstrip("/")
+    ingest_token = os.getenv("VELTRIX_INGEST_TOKEN", "")
+    if not api_url or not ingest_token:
+        logging.error("Set both VELTRIX_API_URL and VELTRIX_INGEST_TOKEN before starting the publisher.")
+        return 2
+    if not api_url.startswith("https://"):
+        logging.error("VELTRIX_API_URL must use HTTPS.")
         return 2
 
     try:
-        if not mt5.initialize():
-            print(json.dumps({
-                "connected": False,
-                "message": f"MT5 initialize failed: {mt5.last_error()}",
-            }))
-            return 3
+        poll_seconds = float(os.getenv("VELTRIX_POLL_SECONDS", str(DEFAULT_POLL_SECONDS)))
+    except ValueError:
+        logging.error("VELTRIX_POLL_SECONDS must be a number.")
+        return 2
+    if not 2 <= poll_seconds <= 60:
+        logging.error("VELTRIX_POLL_SECONDS must be between 2 and 60 seconds.")
+        return 2
 
-        terminal = mt5.terminal_info()
-        if terminal is None or not terminal.connected:
-            print(json.dumps({
-                "connected": False,
-                "terminalConnected": bool(terminal and terminal.connected),
-                "message": "MT5 terminal is not connected to its broker.",
-            }))
-            return 4
+    try:
+        import MetaTrader5 as mt5
+    except ImportError:
+        logging.exception("MetaTrader5 package is unavailable.")
+        return 3
 
-        symbols = mt5.symbols_get() or ()
-        available = {item.name for item in symbols}
-        resolved = next((name for name in SYMBOL_CANDIDATES if name in available), None)
-        if resolved is None:
-            resolved = next((name for name in available if name.upper().startswith("XAUUSD")), None)
+    last_published: dict[str, int] = {}
+    initialized = False
+    try:
+        while True:
+            try:
+                if not initialized:
+                    if not mt5.initialize():
+                        raise RuntimeError(f"MT5 initialize failed: {mt5.last_error()}")
+                    initialized = True
+                    logging.info("Attached to the running MT5 terminal.")
 
-        if resolved is None:
-            print(json.dumps({
-                "connected": True,
-                "terminalConnected": True,
-                "symbolResolved": False,
-                "message": "No XAUUSD-like symbol was found. Check Market Watch and broker symbol naming.",
-            }))
-            return 5
+                terminal = mt5.terminal_info()
+                if terminal is None or not terminal.connected:
+                    raise RuntimeError("MT5 terminal is disconnected from its broker.")
 
-        if not mt5.symbol_select(resolved, True):
-            print(json.dumps({
-                "connected": True,
-                "symbolResolved": False,
-                "resolvedSymbol": resolved,
-                "message": f"Could not select {resolved}: {mt5.last_error()}",
-            }))
-            return 6
+                symbol = resolve_symbol(mt5)
+                if not symbol:
+                    raise RuntimeError("No XAUUSD-prefixed instrument found in Market Watch.")
+                if not mt5.symbol_select(symbol, True):
+                    raise RuntimeError(f"Could not select {symbol}: {mt5.last_error()}")
 
-        info = mt5.symbol_info(resolved)
-        tick = mt5.symbol_info_tick(resolved)
-        if info is None:
-            raise RuntimeError(f"symbol_info unavailable for {resolved}")
+                info = mt5.symbol_info(symbol)
+                tick = mt5.symbol_info_tick(symbol)
+                if info is None:
+                    raise RuntimeError(f"Symbol metadata unavailable for {symbol}.")
+                last_tick_utc = utc_iso(tick.time) if tick is not None else None
 
-        snapshot: dict[str, Any] = {
-            "connected": True,
-            "terminalConnected": True,
-            "symbolResolved": True,
-            "resolvedSymbol": resolved,
-            "capturedAtUtc": datetime.now(timezone.utc).isoformat(),
-            "symbol": {
-                "name": info.name,
-                "digits": info.digits,
-                "point": info.point,
-                "tradeTickSize": info.trade_tick_size,
-                "tradeTickValue": info.trade_tick_value,
-                "volumeMin": info.volume_min,
-                "volumeMax": info.volume_max,
-                "volumeStep": info.volume_step,
-            },
-            "tick": None if tick is None else {
-                "timeUtc": utc_iso(tick.time),
-                "bid": tick.bid,
-                "ask": tick.ask,
-                "last": tick.last,
-                "spreadPoints": round((tick.ask - tick.bid) / info.point) if info.point else None,
-            },
-            "candles": {},
-        }
+                for label, constant_name in TIMEFRAMES.items():
+                    bars = completed_bars(mt5, symbol, getattr(mt5, constant_name), HISTORY_BARS)
+                    if not bars:
+                        logging.warning("%s returned no completed %s bars.", symbol, label)
+                        continue
+                    unseen = [
+                        bar for bar in bars
+                        if int(datetime.fromisoformat(bar["timeUtc"]).timestamp()) > last_published.get(label, 0)
+                    ]
+                    if not unseen:
+                        continue
+                    accepted = publish_batch(api_url, ingest_token, symbol, label, unseen, last_tick_utc)
+                    last_published[label] = int(datetime.fromisoformat(unseen[-1]["timeUtc"]).timestamp())
+                    logging.info("Published %s %s candle(s) for %s.", accepted, label, symbol)
 
-        for label, constant_name in TIMEFRAMES.items():
-            timeframe = getattr(mt5, constant_name)
-            # Request a bounded history window; MT5 returns oldest-to-newest.
-            rates = mt5.copy_rates_from_pos(resolved, timeframe, 0, 301)
-            if rates is None:
-                snapshot["candles"][label] = {"error": str(mt5.last_error()), "bars": []}
-                continue
-            # MT5 returns oldest-to-newest; its final record is the forming bar.
-            completed_rates = rates[:-1]
-            bars = []
-            for row in completed_rates:
-                bars.append({
-                    "timeUtc": utc_iso(int(row["time"])),
-                    "open": float(row["open"]),
-                    "high": float(row["high"]),
-                    "low": float(row["low"]),
-                    "close": float(row["close"]),
-                    "tickVolume": int(row["tick_volume"]),
-                    "spreadPoints": int(row["spread"]),
-                    "isComplete": True,
-                })
-            snapshot["candles"][label] = {"bars": bars}
-
-        api_url = os.getenv("VELTRIX_API_URL", "").rstrip("/")
-        ingest_token = os.getenv("VELTRIX_INGEST_TOKEN", "")
-        if api_url and ingest_token:
-            published = {}
-            for label, candle_set in snapshot["candles"].items():
-                if not candle_set.get("bars"):
-                    published[label] = {"accepted": 0, "error": candle_set.get("error", "No completed bars")}
-                    continue
-                payload = {
-                    "symbol": resolved,
-                    "timeframe": label,
-                    "lastTickUtc": snapshot["tick"]["timeUtc"] if snapshot["tick"] else None,
-                    "candles": candle_set["bars"],
-                }
-                request = Request(
-                    api_url + "/api/market/candles",
-                    data=json.dumps(payload, separators=(",", ":")).encode("utf-8"),
-                    headers={"Authorization": "Bearer " + ingest_token, "Content-Type": "application/json"},
-                    method="POST",
-                )
-                try:
-                    with urlopen(request, timeout=15) as response:
-                        published[label] = {"httpStatus": response.status, "result": json.loads(response.read())}
-                except (HTTPError, URLError, TimeoutError) as exc:
-                    published[label] = {"error": str(exc)}
-            snapshot["publish"] = published
-        elif api_url or ingest_token:
-            snapshot["publish"] = {"error": "Set both VELTRIX_API_URL and VELTRIX_INGEST_TOKEN."}
-
-        print(json.dumps(snapshot, separators=(",", ":"), allow_nan=False))
-        return 0
-    except Exception as exc:
-        print(json.dumps({"connected": False, "message": str(exc)}))
-        return 10
+                time.sleep(poll_seconds)
+            except KeyboardInterrupt:
+                logging.info("Publisher stopped by operator.")
+                return 0
+            except Exception as exc:
+                logging.error("%s", exc)
+                if initialized:
+                    mt5.shutdown()
+                    initialized = False
+                time.sleep(min(max(poll_seconds, 5), 30))
     finally:
-        mt5.shutdown()
+        if initialized:
+            mt5.shutdown()
 
 
 if __name__ == "__main__":
