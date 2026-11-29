@@ -5,7 +5,7 @@ import {
 } from "./signal-journal";
 
 const base = (): SignalJournalState => createJournalSignal({
-  id:"journal-1",direction:"buy",signalTimeUtc:100,entryPrice:2000,
+  id:"journal-1",direction:"buy",signalTimeUtc:100,plannedEntryPrice:2000,
   stopLossInitial:1990,stopLossCurrent:1990,tp1:2002,tp2:2004,tp3:2006,pipSize:0.1,
 });
 const entry = (s:SignalJournalState) => applyJournalEvent(s,{type:"entry-confirmed",timeUtc:110,price:2000});
@@ -13,8 +13,14 @@ describe("signal journal lifecycle",()=>{
   it("starts pending and permits cancellation only before entry",()=>{
     const cancelled=applyJournalEvent(base(),{type:"cancelled",timeUtc:105});
     expect(cancelled.status).toBe("cancelled");
+    expect(cancelled.entryPrice).toBeNull();
     expect(summariseJournalSignal(cancelled).outcome).toBe("cancelled");
     expect(()=>applyJournalEvent(entry(base()),{type:"cancelled",timeUtc:120})).toThrow(/pending-entry/);
+    expect(base().entryPrice).toBeNull();
+    expect(summariseJournalSignal(base()).realisedR).toBeNull();
+  });
+  it("rejects a fill that invalidates the planned stop or TP1 geometry",()=>{
+    expect(()=>applyJournalEvent(base(),{type:"entry-confirmed",timeUtc:110,price:2003})).toThrow(/invalidates/);
   });
   it("rejects entry confirmation earlier than the signal timestamp",()=>{
     expect(()=>applyJournalEvent(base(),{type:"entry-confirmed",timeUtc:99,price:2000}))
