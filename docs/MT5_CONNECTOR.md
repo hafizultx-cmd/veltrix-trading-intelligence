@@ -22,7 +22,7 @@ $env:VELTRIX_POLL_SECONDS = "5"
 py connector/mt5_connector.py
 \`\`\`
 
-The URL must be HTTPS. The publisher sends an initial history batch (up to 300 completed bars per timeframe), then only newly completed candles. It sends a lightweight M1 heartbeat between candle closes so the API can distinguish a connected but quiet terminal from a stale publisher. It polls all supported timeframes every 5 seconds by default. Configure 2–60 seconds with \`VELTRIX_POLL_SECONDS\`.
+The URL must be HTTPS. Set `VELTRIX_MT5_SYMBOL` to the exact broker symbol whenever multiple XAUUSD suffixes are visible; the connector stops rather than selecting an arbitrary instrument. The publisher sends an initial history batch (up to 300 completed bars per timeframe), then only newly completed candles. It sends a lightweight M1 heartbeat between candle closes so the API can distinguish a connected but quiet terminal from a stale publisher. It polls all supported timeframes every 5 seconds by default. Configure 2–60 seconds with \`VELTRIX_POLL_SECONDS\`.
 
 ## Data and safety behaviour
 - Attaches to the already running terminal session; it does not request or store MT5 passwords.
