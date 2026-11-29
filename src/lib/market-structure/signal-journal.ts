@@ -2,7 +2,7 @@ import type { TradeDirection } from "./entry-setups";
 
 export type JournalStatus =
   | "pending-entry" | "open" | "tp1" | "tp2" | "tp3"
-  | "stop-loss" | "cancelled" | "ambiguous" | "resolved";
+  | "stop-loss" | "cancelled" | "ambiguous" | "resolved" | "closed";
 export type JournalEventType =
   | "created" | "entry-confirmed" | "tp1" | "tp2" | "tp3"
   | "stop-loss" | "stop-trail" | "cancelled" | "ambiguous"
@@ -57,7 +57,7 @@ function finitePositive(value: number): boolean {
 }
 function validateState(s: SignalJournalState): void {
   if (!s.id || !["buy", "sell"].includes(s.direction) ||
-    !["pending-entry", "open", "tp1", "tp2", "tp3", "stop-loss", "cancelled", "ambiguous", "resolved"].includes(s.status) ||
+    !["pending-entry", "open", "tp1", "tp2", "tp3", "stop-loss", "cancelled", "ambiguous", "resolved", "closed"].includes(s.status) ||
     !Number.isFinite(s.signalTimeUtc) ||
     (s.entryTimeUtc !== null && !Number.isFinite(s.entryTimeUtc)) ||
     ![s.entryPrice, s.stopLossInitial, s.stopLossCurrent, s.tp1, s.tp2, s.tp3, s.pipSize].every(finitePositive)) {
@@ -69,7 +69,20 @@ function validateState(s: SignalJournalState): void {
     : s.stopLossInitial > s.entryPrice && s.stopLossCurrent > s.entryPrice &&
       s.tp1 < s.entryPrice && s.tp2 < s.tp1 && s.tp3 < s.tp2;
   if (!ordered) throw new Error("Signal journal prices are not correctly ordered.");
-  const allocation = s.exitLegs.reduce((sum, leg) => sum + leg.allocation, 0);
+  if (!Array.isArray(s.exitLegs) || !Array.isArray(s.events)) throw new Error("Journal exits and events must be arrays.");
+  let allocation = 0;
+  let previousExitTime = -Infinity;
+  for (const leg of s.exitLegs) {
+    if (!["tp1", "tp2", "tp3", "stop-loss", "manual-resolution"].includes(leg.eventType) ||
+        !Number.isFinite(leg.allocation) || leg.allocation <= 0 ||
+        !finitePositive(leg.exitPrice) || !Number.isFinite(leg.grossPipsPerUnit) ||
+        !Number.isFinite(leg.netPipsPerUnit) || !Number.isFinite(leg.timeUtc) ||
+        leg.timeUtc < previousExitTime) {
+      throw new Error("Signal journal contains an invalid or non-chronological exit leg.");
+    }
+    allocation += leg.allocation;
+    previousExitTime = leg.timeUtc;
+  }
   if (allocation > 1 + 1e-8) throw new Error("Realised exit allocations cannot exceed 100%.");
 }
 
@@ -97,7 +110,7 @@ export function applyJournalEvent(state: SignalJournalState, event: JournalEvent
   }
   const previous = state.events.at(-1);
   if (previous && event.timeUtc < previous.timeUtc) throw new Error("Journal events must be chronological.");
-  if (["tp3", "stop-loss", "cancelled", "resolved"].includes(state.status) || (state.status === "ambiguous" && event.type !== "manual-resolution")) {
+  if (["tp3", "stop-loss", "cancelled", "resolved", "closed"].includes(state.status) || (state.status === "ambiguous" && event.type !== "manual-resolution")) {
     throw new Error("Terminal signal state cannot accept further lifecycle events.");
   }
 
@@ -140,6 +153,10 @@ export function applyJournalEvent(state: SignalJournalState, event: JournalEvent
         throw new Error("Stop-loss can only close a signal before TP3.");
       addExit(event.type);
       next.status = event.type;
+      if ((event.type === "tp1" || event.type === "tp2") &&
+          next.exitLegs.reduce((sum, leg) => sum + leg.allocation, 0) >= 1 - 1e-8) {
+        next.status = "closed";
+      }
       if (event.type === "tp3" || event.type === "stop-loss") {
         const total = next.exitLegs.reduce((sum, leg) => sum + leg.allocation, 0);
         if (Math.abs(total - 1) > 1e-8) throw new Error("Final TP3/stop-loss event must account for the entire remaining allocation.");
@@ -184,7 +201,7 @@ export function summariseJournalSignal(state: SignalJournalState): JournalSummar
   const realisedGrossPips = state.exitLegs.reduce((sum, leg) => sum + leg.grossPipsPerUnit * leg.allocation, 0);
   const realisedNetPips = state.exitLegs.reduce((sum, leg) => sum + leg.netPipsPerUnit * leg.allocation, 0);
   const riskPips = Math.abs(state.entryPrice - state.stopLossInitial) / state.pipSize;
-  const isClosed = ["tp3", "stop-loss", "resolved"].includes(state.status) && realisedAllocation >= 1 - 1e-8;
+  const isClosed = ["tp3", "stop-loss", "resolved", "closed"].includes(state.status) && realisedAllocation >= 1 - 1e-8;
   const outcome = state.status === "cancelled" ? "cancelled"
     : state.status === "ambiguous" ? "ambiguous"
     : !isClosed ? "open"

@@ -9,7 +9,7 @@ create table if not exists public.signal_journal (
   setup text not null,
   grade text not null check (grade in ('A','B','countertrend','ungraded')),
   status text not null check (
-    status in ('pending-entry','open','tp1','tp2','tp3','stop-loss','cancelled','ambiguous','resolved')
+    status in ('pending-entry','open','tp1','tp2','tp3','stop-loss','cancelled','ambiguous','resolved','closed')
   ),
   signal_time_utc timestamptz not null,
   entry_time_utc timestamptz,

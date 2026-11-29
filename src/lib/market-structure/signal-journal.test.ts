@@ -45,10 +45,12 @@ describe("signal journal lifecycle",()=>{
     expect(applyJournalEvent(s,{type:"stop-trail",timeUtc:121,newStop:1998}).stopLossCurrent).toBe(1998);
     expect(()=>applyJournalEvent(s,{type:"stop-trail",timeUtc:122,newStop:2000})).toThrow(/below entry/);
   });
-  it("does not classify a fully allocated TP1 as a closed trade",()=>{
+  it("closes a fully realised position at TP1 and classifies its net result",()=>{
     let s=entry(base());
     s=applyJournalEvent(s,{type:"tp1",timeUtc:120,price:2002,allocation:1,grossPipsPerUnit:20,netPipsPerUnit:20});
-    expect(summariseJournalSignal(s).outcome).toBe("open");
+    expect(s.status).toBe("closed");
+    expect(summariseJournalSignal(s).outcome).toBe("win");
+    expect(()=>applyJournalEvent(s,{type:"stop-trail",timeUtc:130,newStop:1995})).toThrow(/Terminal/);
   });
   it("requires an ambiguous outcome to be manually resolved with full realised accounting",()=>{
     let s=entry(base());
