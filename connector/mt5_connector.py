@@ -7,7 +7,9 @@ and contains no order placement or account modification calls.
 from __future__ import annotations
 
 import json
-import sys
+import os
+from urllib.request import Request, urlopen
+from urllib.error import URLError, HTTPError
 from datetime import datetime, timezone
 from typing import Any
 
@@ -123,12 +125,14 @@ def main() -> int:
         for label, constant_name in TIMEFRAMES.items():
             timeframe = getattr(mt5, constant_name)
             # Request a bounded history window; MT5 returns oldest-to-newest.
-            rates = mt5.copy_rates_from_pos(resolved, timeframe, 0, 300)
+            rates = mt5.copy_rates_from_pos(resolved, timeframe, 0, 301)
             if rates is None:
                 snapshot["candles"][label] = {"error": str(mt5.last_error()), "bars": []}
                 continue
+            # MT5 returns oldest-to-newest; its final record is the forming bar.
+            completed_rates = rates[:-1]
             bars = []
-            for row in rates:
+            for row in completed_rates:
                 bars.append({
                     "timeUtc": utc_iso(int(row["time"])),
                     "open": float(row["open"]),
@@ -137,8 +141,38 @@ def main() -> int:
                     "close": float(row["close"]),
                     "tickVolume": int(row["tick_volume"]),
                     "spreadPoints": int(row["spread"]),
+                    "isComplete": True,
                 })
             snapshot["candles"][label] = {"bars": bars}
+
+        api_url = os.getenv("VELTRIX_API_URL", "").rstrip("/")
+        ingest_token = os.getenv("VELTRIX_INGEST_TOKEN", "")
+        if api_url and ingest_token:
+            published = {}
+            for label, candle_set in snapshot["candles"].items():
+                if not candle_set.get("bars"):
+                    published[label] = {"accepted": 0, "error": candle_set.get("error", "No completed bars")}
+                    continue
+                payload = {
+                    "symbol": resolved,
+                    "timeframe": label,
+                    "lastTickUtc": snapshot["tick"]["timeUtc"] if snapshot["tick"] else None,
+                    "candles": candle_set["bars"],
+                }
+                request = Request(
+                    api_url + "/api/market/candles",
+                    data=json.dumps(payload, separators=(",", ":")).encode("utf-8"),
+                    headers={"Authorization": "Bearer " + ingest_token, "Content-Type": "application/json"},
+                    method="POST",
+                )
+                try:
+                    with urlopen(request, timeout=15) as response:
+                        published[label] = {"httpStatus": response.status, "result": json.loads(response.read())}
+                except (HTTPError, URLError, TimeoutError) as exc:
+                    published[label] = {"error": str(exc)}
+            snapshot["publish"] = published
+        elif api_url or ingest_token:
+            snapshot["publish"] = {"error": "Set both VELTRIX_API_URL and VELTRIX_INGEST_TOKEN."}
 
         print(json.dumps(snapshot, separators=(",", ":"), allow_nan=False))
         return 0
