@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import MarketChart, { type FeedHealth } from "./components/market-chart";
 import {
   Activity, BarChart3, Bell, BookOpen, ChevronDown, CircleHelp, Command,
@@ -17,6 +17,20 @@ const navItems = [
 
 const timeframes = ["M1", "M5", "M15", "M30", "H1", "H4"];
 
+type SystemHealth = {
+  storageConfigured: boolean;
+  storageReachable: boolean;
+  marketTablesAvailable: boolean;
+  ingestConfigured: boolean;
+  publisherConnected: boolean;
+  quoteFresh: boolean;
+  brokerSymbol: string | null;
+  lastTickUtc: string | null;
+  lastSyncUtc: string | null;
+  checkedAtUtc: string;
+  message: string | null;
+};
+
 export default function Home() {
   const [activeNav, setActiveNav] = useState("Chart");
   const [timeframe, setTimeframe] = useState("M5");
@@ -30,6 +44,23 @@ export default function Home() {
   const [maColor, setMaColor] = useState("#d9b66d");
   const [maLineStyle, setMaLineStyle] = useState("Solid");
   const [maEnabled, setMaEnabled] = useState(true);
+  const [systemHealth, setSystemHealth] = useState<SystemHealth | null>(null);
+  useEffect(() => {
+    let active = true;
+    const refresh = async () => {
+      try {
+        const response = await fetch("/api/system/health", { cache: "no-store" });
+        const result = await response.json() as SystemHealth;
+        if (active) setSystemHealth(result);
+      } catch {
+        if (active) setSystemHealth(null);
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 15000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, []);
+
   const [feedHealth, setFeedHealth] = useState<FeedHealth>({
     publisherConnected: false, quoteFresh: false, brokerSymbol: null,
     latestSpreadPoints: null, lastTickUtc: null,
@@ -141,7 +172,7 @@ export default function Home() {
           ) : activeNav === "Settings" ? (
             <div className="module-stack">
               <div className="module-intro"><div><span className="eyebrow">TERMINAL CONFIGURATION</span><h2>Settings</h2><p>Connection and strategy controls. Sensitive credentials remain server-side only.</p></div><span className="module-status">OWNER WORKSPACE</span></div>
-              <section className="panel module-panel"><div className="module-panel-heading"><div><h3>Market data connection</h3><p>Read-only MetaTrader 5 publisher</p></div><span className="count-pill">NOT CONFIGURED</span></div><div className="settings-row"><div><strong>Supabase storage</strong><small>Database URL and server-side service key</small></div><span className="setting-state">Not connected</span></div><div className="settings-row"><div><strong>MT5 ingestion endpoint</strong><small>Authenticated candle publisher token</small></div><span className="setting-state">Not configured</span></div><div className="settings-row"><div><strong>Broker symbol mapping</strong><small>Detected from terminal metadata; suffix is not assumed</small></div><span className="setting-state">Awaiting MT5</span></div></section>
+              <section className="panel module-panel"><div className="module-panel-heading"><div><h3>Market data connection</h3><p>Read-only MetaTrader 5 publisher · diagnostics refresh every 15 seconds</p></div><span className="count-pill">{systemHealth?.publisherConnected ? "PUBLISHER ONLINE" : "NOT CONNECTED"}</span></div><div className="settings-row"><div><strong>Supabase storage</strong><small>Server-side URL and service-role configuration</small></div><span className="setting-state">{systemHealth === null ? "Checking…" : !systemHealth.storageConfigured ? "Not configured" : systemHealth.storageReachable ? "Reachable" : "Connection failed"}</span></div><div className="settings-row"><div><strong>Market data tables</strong><small>Database schema and feed-status table</small></div><span className="setting-state">{systemHealth === null ? "Checking…" : systemHealth.marketTablesAvailable ? "Available" : "Unavailable"}</span></div><div className="settings-row"><div><strong>MT5 ingestion token</strong><small>Secret presence only; token value is never returned</small></div><span className="setting-state">{systemHealth === null ? "Checking…" : systemHealth.ingestConfigured ? "Configured" : "Missing"}</span></div><div className="settings-row"><div><strong>Publisher heartbeat</strong><small>Must be refreshed within 90 seconds</small></div><span className="setting-state">{systemHealth === null ? "Checking…" : systemHealth.publisherConnected ? "Connected" : "Disconnected / stale"}</span></div><div className="settings-row"><div><strong>Quote freshness</strong><small>Broker tick timestamp, independent of terminal heartbeat</small></div><span className="setting-state">{systemHealth === null ? "Checking…" : systemHealth.quoteFresh ? "Fresh" : "Stale / market closed / unavailable"}</span></div><div className="settings-row"><div><strong>Broker symbol mapping</strong><small>Exact symbol reported by MT5; no suffix is assumed</small></div><span className="setting-state">{systemHealth?.brokerSymbol ?? "Awaiting MT5"}</span></div>{systemHealth?.message && <p className="indicator-note">{systemHealth.message}</p>}</section>
               <section className="panel module-panel"><div className="module-panel-heading"><div><h3>Strategy framework</h3><p>Current analysis model and explicit limitations</p></div></div><div className="settings-row"><div><strong>Instrument</strong><small>Primary analysis instrument</small></div><span className="setting-value">XAUUSD</span></div><div className="settings-row"><div><strong>Timeframe hierarchy</strong><small>Context / structure / execution</small></div><span className="setting-value">H1 / M15 / M5</span></div><div className="settings-row"><div><strong>Execution mode</strong><small>No broker order placement</small></div><span className="setting-value">Analysis only</span></div></section>
             </div>
           ) : (
