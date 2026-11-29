@@ -79,6 +79,9 @@ describe("runWalkForwardAnalysis",()=>{
    }
   }
  });
+ it("validates optional trailing-stop settings even when no candidates are found",()=>{
+  expect(()=>runWalkForwardAnalysis({candles:{H1:flat(0,30,3600),M15:flat(0,120,900),M5:flat(0,360,300)},config:{...config,trailingStop:{leftBars:0,rightBars:2,buffer:0}}})).toThrow(/trailing settings/);
+ });
  it("rejects non-chronological source candles",()=>{
   expect(()=>runWalkForwardAnalysis({candles:{H1:flat(0,4,3600),M15:flat(0,12,900),M5:flat(0,12,300).reverse()},config})).toThrow(/M5 must be chronological/);
  });
