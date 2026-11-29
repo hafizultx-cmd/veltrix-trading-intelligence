@@ -11,8 +11,17 @@ import {
 } from "lightweight-charts";
 import { calculateMovingAverage, type AppliedPrice, type MovingAverageMethod, type PriceCandle } from "@/src/lib/indicators/moving-average";
 
+export type FeedHealth = {
+  publisherConnected: boolean;
+  quoteFresh: boolean;
+  lastTickUtc: string | null;
+  lastCompletedCandleUtc: string | null;
+  lastSyncUtc: string | null;
+};
+
 type Props = {
   timeframe: string;
+  onFeedHealth?: (health: FeedHealth) => void;
   maEnabled: boolean;
   maPeriod: number;
   maShift: number;
@@ -20,7 +29,16 @@ type Props = {
   maPrice: string;
 };
 
-type FeedResponse = { candles?: PriceCandle[]; connected?: boolean; message?: string };
+type FeedResponse = {
+  candles?: PriceCandle[];
+  connected?: boolean;
+  publisherConnected?: boolean;
+  quoteFresh?: boolean;
+  lastTickUtc?: string | null;
+  lastCompletedCandleUtc?: string | null;
+  lastSyncUtc?: string | null;
+  message?: string;
+};
 
 const methodMap: Record<string, MovingAverageMethod> = {
   Simple: "simple",
@@ -33,7 +51,7 @@ const priceMap: Record<string, AppliedPrice> = {
   Median: "median", Typical: "typical", Weighted: "weighted",
 };
 
-export default function MarketChart({ timeframe, maEnabled, maPeriod, maShift, maMethod, maPrice }: Props) {
+export default function MarketChart({ timeframe, onFeedHealth, maEnabled, maPeriod, maShift, maMethod, maPrice }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const [candles, setCandles] = useState<PriceCandle[]>([]);
@@ -46,6 +64,13 @@ export default function MarketChart({ timeframe, maEnabled, maPeriod, maShift, m
         const response = await fetch(`/api/market/candles?timeframe=${encodeURIComponent(timeframe)}`, { cache: "no-store" });
         const payload = await response.json() as FeedResponse;
         if (!active) return;
+        onFeedHealth?.({
+          publisherConnected: payload.publisherConnected ?? payload.connected ?? false,
+          quoteFresh: payload.quoteFresh ?? false,
+          lastTickUtc: payload.lastTickUtc ?? null,
+          lastCompletedCandleUtc: payload.lastCompletedCandleUtc ?? null,
+          lastSyncUtc: payload.lastSyncUtc ?? null,
+        });
         if (!response.ok || !payload.connected || !payload.candles?.length) {
           setCandles([]);
           setFeedMessage(payload.message || "Market feed is not connected. No sample candles are displayed.");
@@ -63,7 +88,7 @@ export default function MarketChart({ timeframe, maEnabled, maPeriod, maShift, m
     void load();
     const timer = window.setInterval(load, 5000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [timeframe]);
+  }, [timeframe, onFeedHealth]);
 
   useEffect(() => {
     const host = hostRef.current;

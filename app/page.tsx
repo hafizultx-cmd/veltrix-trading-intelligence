@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import MarketChart from "./components/market-chart";
+import MarketChart, { type FeedHealth } from "./components/market-chart";
 import {
   Activity, BarChart3, Bell, BookOpen, ChevronDown, CircleHelp, Command,
   Crosshair, Gauge, Menu, PanelLeftClose, Settings2, ShieldCheck,
@@ -27,6 +27,10 @@ export default function Home() {
   const [maMethod, setMaMethod] = useState("Exponential");
   const [maPrice, setMaPrice] = useState("Close");
   const [maEnabled, setMaEnabled] = useState(true);
+  const [feedHealth, setFeedHealth] = useState<FeedHealth>({
+    publisherConnected: false, quoteFresh: false, lastTickUtc: null,
+    lastCompletedCandleUtc: null, lastSyncUtc: null,
+  });
 
   return (
     <main className="app-shell auto">
@@ -71,8 +75,8 @@ export default function Home() {
           </div>
 
           <div className="status-strip">
-            <div className="status-item"><span className="status-icon warning"><WifiOff size={15}/></span><div><small>MARKET DATA</small><strong>Not connected</strong></div></div>
-            <div className="status-item"><span className="status-icon"><Signal size={15}/></span><div><small>FEED STATUS</small><strong>Awaiting MT5 connector</strong></div></div>
+            <div className="status-item"><span className="status-icon warning"><WifiOff size={15}/></span><div><small>MARKET DATA</small><strong>{feedHealth.quoteFresh ? "Live quotes" : feedHealth.publisherConnected ? "Quotes stale" : "Not connected"}</strong></div></div>
+            <div className="status-item"><span className="status-icon"><Signal size={15}/></span><div><small>FEED STATUS</small><strong>{feedHealth.publisherConnected ? "Publisher connected" : "Awaiting MT5 connector"}</strong></div></div>
             <div className="status-item"><span className="status-icon"><ShieldCheck size={15}/></span><div><small>EXECUTION</small><strong>Analysis only</strong></div></div>
             <div className="status-item status-last"><span className="status-icon"><Command size={15}/></span><div><small>STRATEGY</small><strong>H1 / M15 / M5</strong></div></div>
           </div>
@@ -88,7 +92,7 @@ export default function Home() {
                   <div className="timeframes">{timeframes.map(t => <button key={t} className={timeframe === t ? "selected" : ""} onClick={() => setTimeframe(t)}>{t}</button>)}</div>
                   <div className="chart-tool-label"><Crosshair size={14}/> <span>Crosshair</span>{maEnabled && <span className="ma-chip">MA {maPeriod}</span>}</div>
                 </div>
-                <MarketChart timeframe={timeframe} maEnabled={maEnabled} maPeriod={maPeriod} maShift={maShift} maMethod={maMethod} maPrice={maPrice}/>
+                <MarketChart timeframe={timeframe} onFeedHealth={setFeedHealth} maEnabled={maEnabled} maPeriod={maPeriod} maShift={maShift} maMethod={maMethod} maPrice={maPrice}/>
                 <div className="chart-footer"><span><span className="legend-dot gold"/> Relevant structural zones</span><span><span className="legend-dot green"/> BUY</span><span><span className="legend-dot red"/> SELL</span><span className="chart-footer-note">No synthetic candles displayed</span></div>
               </section>
 
@@ -103,10 +107,12 @@ export default function Home() {
                 </section>
                 <section className="panel rail-panel">
                   <div className="panel-heading"><div><span className="eyebrow">SYSTEM HEALTH</span><h3>Connection monitor</h3></div></div>
-                  <div className="health-row"><span>MT5 terminal</span><strong className="offline-text">Disconnected</strong></div>
-                  <div className="health-row"><span>Last completed candle</span><strong>—</strong></div>
+                  <div className="health-row"><span>MT5 terminal</span><strong className={feedHealth.publisherConnected ? "online-text" : "offline-text"}>{feedHealth.publisherConnected ? "Connected" : "Disconnected"}</strong></div>
+                  <div className="health-row"><span>Last completed candle</span><strong>{feedHealth.lastCompletedCandleUtc ? new Date(feedHealth.lastCompletedCandleUtc).toLocaleString() : "—"}</strong></div>
+                  <div className="health-row"><span>Last tick</span><strong>{feedHealth.lastTickUtc ? new Date(feedHealth.lastTickUtc).toLocaleString() : "—"}</strong></div>
+                  <div className="health-row"><span>Quote freshness</span><strong className={feedHealth.quoteFresh ? "online-text" : "offline-text"}>{feedHealth.quoteFresh ? "Fresh" : "Stale / unavailable"}</strong></div>
                   <div className="health-row"><span>Spread</span><strong>—</strong></div>
-                  <div className="health-row"><span>Last sync</span><strong>—</strong></div>
+                  <div className="health-row"><span>Last sync</span><strong>{feedHealth.lastSyncUtc ? new Date(feedHealth.lastSyncUtc).toLocaleString() : "—"}</strong></div>
                 </section>
               </aside>
             </div>

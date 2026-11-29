@@ -48,3 +48,5 @@ button{font:inherit;cursor:pointer}
     --gold: #a77b2d;
   }
 }
+
+.online-text{color:var(--green)!important}
