@@ -27,6 +27,9 @@ type Props = {
   maShift: number;
   maMethod: string;
   maPrice: string;
+  maTimeframe: string;
+  maColor: string;
+  maLineStyle: string;
 };
 
 type FeedResponse = {
