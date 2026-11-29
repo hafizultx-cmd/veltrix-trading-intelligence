@@ -68,6 +68,9 @@ function validateState(s: SignalJournalState): void {
       s.tp1 > s.entryPrice && s.tp2 > s.tp1 && s.tp3 > s.tp2
     : s.stopLossInitial > s.entryPrice && s.stopLossCurrent > s.entryPrice &&
       s.tp1 < s.entryPrice && s.tp2 < s.tp1 && s.tp3 < s.tp2;
+  if (s.entryTimeUtc !== null && s.entryTimeUtc < s.signalTimeUtc) {
+    throw new Error("Entry confirmation time cannot precede the signal time.");
+  }
   if (!ordered) throw new Error("Signal journal prices are not correctly ordered.");
   if (!Array.isArray(s.exitLegs) || !Array.isArray(s.events)) throw new Error("Journal exits and events must be arrays.");
   let allocation = 0;
@@ -135,6 +138,9 @@ export function applyJournalEvent(state: SignalJournalState, event: JournalEvent
     case "entry-confirmed":
       if (state.status !== "pending-entry" || event.price === undefined)
         throw new Error("Entry confirmation requires a pending signal and an explicit fill price.");
+      if (event.timeUtc < state.signalTimeUtc) {
+        throw new Error("Entry confirmation time cannot precede the signal time.");
+      }
       next = { ...next, status: "open", entryPrice: event.price, entryTimeUtc: event.timeUtc };
       break;
     case "cancelled":
