@@ -26,7 +26,7 @@ export interface TradePlan {
 /**
  * Calculates price targets from the broker/instrument pip convention supplied
  * by the caller. It intentionally does not infer a universal XAUUSD pip size.
- * Structural zone inputs must already be qualified and ordered by the caller.
+ * Structural zone inputs must already be lifecycle-qualified by the caller; this function validates geometry, filters strength and side, then orders zones by proximity.
  */
 export function buildTradePlan(input: TradePlanInput): TradePlan {
   const { direction, entry, stopLoss, pipSize } = input;
