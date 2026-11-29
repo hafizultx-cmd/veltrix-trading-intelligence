@@ -17,14 +17,14 @@ describe("runBacktest",()=>{
   expect(result.summary.ambiguous).toBe(1);
  });
  it("fills a long stop at the worse executable opening price after a downward gap",()=>{
-  const result=runBacktest(bars([[100,101,99.5,100.5],[98,103,97.5,99]]),[candidate],config);
+  const result=runBacktest(bars([[100,101,99.5,100.5],[101,101.5,100.5,101],[98,103,97.5,99]]),[candidate],config);
   expect(result.trades[0].status).toBe("stop-loss");
   expect(result.trades[0].legs[0].exitPrice).toBeCloseTo(97.85);
   expect(result.trades[0].legs[0].grossPips).toBeCloseTo((97.9-101.15)/0.1);
  });
  it("fills a short stop at the worse executable opening price after an upward gap",()=>{
   const short:BacktestCandidate={id:"short-gap",signalIndex:0,direction:"sell",stopLoss:103,targets:{tp1:100,tp2:99,tp3:98},setup:"breakout-retest"};
-  const result=runBacktest(bars([[101,102,100,101],[104,105,97,103]]),[short],config);
+  const result=runBacktest(bars([[101,102,100,101],[101,102,100.5,101.5],[104,105,97,103]]),[short],config);
   expect(result.trades[0].status).toBe("stop-loss");
   expect(result.trades[0].legs[0].exitPrice).toBeCloseTo(104.15);
   expect(result.trades[0].legs[0].grossPips).toBeCloseTo((100.85-104.1)/0.1);
