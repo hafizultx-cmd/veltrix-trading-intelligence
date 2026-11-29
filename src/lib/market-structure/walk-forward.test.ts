@@ -66,7 +66,6 @@ describe("runWalkForwardAnalysis",()=>{
   expect(second.skipped.filter(x=>x.m5Index<base.M5.length)).toEqual(first.skipped);
  });
  it("attaches confirmed M5 trailing events to a candidate without future-bar activation",()=>{
-  const m5=wave(0,6,300,1,4);
   const pivotBars:PriceCandle[]=[
    {time:0,open:10,high:11,low:9,close:10},
    {time:300,open:11,high:12,low:10,close:11},
@@ -79,7 +78,6 @@ describe("runWalkForwardAnalysis",()=>{
   const attached=attachM5TrailingStops(pivotBars,candidate,{leftBars:1,rightBars:2,buffer:0.1});
   expect(attached.trailingStops).toEqual([{effectiveFromIndex:5,stopLoss:7.9}]);
   expect(attached.trailingStops?.every(event=>event.effectiveFromIndex>candidate.signalIndex+1)).toBe(true);
-  expect(m5).toHaveLength(6);
  });
  it("validates optional trailing-stop settings even when no candidates are found",()=>{
   expect(()=>runWalkForwardAnalysis({candles:{H1:flat(0,30,3600),M15:flat(0,120,900),M5:flat(0,360,300)},config:{...config,trailingStop:{leftBars:0,rightBars:2,buffer:0}}})).toThrow(/trailing settings/);
