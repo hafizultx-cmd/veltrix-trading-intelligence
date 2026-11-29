@@ -1,0 +1,121 @@
+"use client";
+
+import { useState } from "react";
+import {
+  Activity, BarChart3, Bell, BookOpen, ChevronDown, CircleHelp, Command,
+  Crosshair, Gauge, Menu, Moon, PanelLeftClose, Settings2, ShieldCheck,
+  Signal, SlidersHorizontal, Sun, WifiOff, X
+} from "lucide-react";
+
+const navItems = [
+  { label: "Chart", icon: Activity },
+  { label: "Signals", icon: Crosshair },
+  { label: "Journal", icon: BookOpen },
+  { label: "Analytics", icon: BarChart3 },
+];
+
+const timeframes = ["M1", "M5", "M15", "M30", "H1", "H4"];
+
+export default function Home() {
+  const [activeNav, setActiveNav] = useState("Chart");
+  const [timeframe, setTimeframe] = useState("M5");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [appearance, setAppearance] = useState<"dark" | "light">("dark");
+
+  return (
+    <main className={`app-shell ${appearance}`}>
+      <header className="topbar">
+        <button className="brand" aria-label="VELTRIX home" onClick={() => setActiveNav("Chart")}>
+          <span className="brand-mark">V</span>
+          <span className="brand-copy"><strong>VELTRIX</strong><small>TRADING INTELLIGENCE</small></span>
+        </button>
+        <div className="topbar-center"><span className="market-dot" /> MARKET WORKSPACE <span className="topbar-divider">/</span> XAUUSD</div>
+        <div className="top-actions">
+          <span className="environment-pill">DEMO SHELL</span>
+          <button className="icon-button" aria-label="Toggle appearance" onClick={() => setAppearance(appearance === "dark" ? "light" : "dark")}>{appearance === "dark" ? <Sun size={17}/> : <Moon size={17}/>}</button>
+          <button className="icon-button" aria-label="Notifications"><Bell size={17}/></button>
+          <button className="avatar" aria-label="Owner profile">V</button>
+        </div>
+        <button className="mobile-menu icon-button" aria-label="Toggle menu" onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X size={19}/> : <Menu size={19}/>}</button>
+      </header>
+
+      <div className="workspace">
+        <aside className={`sidebar ${menuOpen ? "sidebar-open" : ""}`}>
+          <div className="workspace-label">WORKSPACE</div>
+          <nav>
+            {navItems.map(({ label, icon: Icon }) => (
+              <button key={label} className={`nav-item ${activeNav === label ? "active" : ""}`} onClick={() => { setActiveNav(label); setMenuOpen(false); }}>
+                <Icon size={17}/><span>{label}</span>{label === "Signals" && <i className="nav-indicator"/>}
+              </button>
+            ))}
+          </nav>
+          <div className="sidebar-spacer"/>
+          <div className="workspace-label">SYSTEM</div>
+          <button className="nav-item" onClick={() => setActiveNav("Settings")}><Settings2 size={17}/><span>Settings</span></button>
+          <div className="sidebar-footer">
+            <div className="secure-icon"><ShieldCheck size={16}/></div>
+            <div><strong>Owner workspace</strong><small>Administrative access</small></div>
+          </div>
+        </aside>
+
+        <section className="main-content">
+          <div className="page-heading">
+            <div><div className="eyebrow">MARKET OVERVIEW <span>/</span> LIVE WORKSPACE</div><h1>{activeNav === "Chart" ? "Market Terminal" : activeNav}</h1><p>Structured market intelligence for XAUUSD.</p></div>
+            <button className="date-control"><Gauge size={15}/> Session overview <ChevronDown size={14}/></button>
+          </div>
+
+          <div className="status-strip">
+            <div className="status-item"><span className="status-icon warning"><WifiOff size={15}/></span><div><small>MARKET DATA</small><strong>Not connected</strong></div></div>
+            <div className="status-item"><span className="status-icon"><Signal size={15}/></span><div><small>FEED STATUS</small><strong>Awaiting MT5 connector</strong></div></div>
+            <div className="status-item"><span className="status-icon"><ShieldCheck size={15}/></span><div><small>EXECUTION</small><strong>Analysis only</strong></div></div>
+            <div className="status-item status-last"><span className="status-icon"><Command size={15}/></span><div><small>STRATEGY</small><strong>H1 / M15 / M5</strong></div></div>
+          </div>
+
+          {activeNav === "Chart" ? (
+            <div className="terminal-grid">
+              <section className="chart-panel panel">
+                <div className="chart-header">
+                  <div className="instrument"><div className="instrument-symbol">Au</div><div><strong>Gold / US Dollar</strong><small>XAUUSD · Spot Gold</small></div><span className="market-tag">PRIMARY</span></div>
+                  <div className="chart-tools"><button className="tool-button"><SlidersHorizontal size={15}/><span>Display</span></button><button className="tool-button"><PanelLeftClose size={15}/></button></div>
+                </div>
+                <div className="chart-toolbar">
+                  <div className="timeframes">{timeframes.map(t => <button key={t} className={timeframe === t ? "selected" : ""} onClick={() => setTimeframe(t)}>{t}</button>)}</div>
+                  <div className="chart-tool-label"><Crosshair size={14}/> <span>Crosshair</span></div>
+                </div>
+                <div className="chart-empty">
+                  <div className="empty-orbit"><div className="orbit-ring"/><div className="orbit-core"><Activity size={25}/></div></div>
+                  <h2>Awaiting market data</h2>
+                  <p>Connect your authorised HFM MT5 feed to display live candles, price levels and structural zones.</p>
+                  <div className="empty-meta"><span className="pulse-dot"/> NO MARKET DATA <span className="meta-divider"/> {timeframe} VIEW SELECTED</div>
+                </div>
+                <div className="chart-footer"><span><span className="legend-dot gold"/> Relevant structural zones</span><span><span className="legend-dot green"/> BUY</span><span><span className="legend-dot red"/> SELL</span><span className="chart-footer-note">No synthetic candles displayed</span></div>
+              </section>
+
+              <aside className="right-rail">
+                <section className="panel rail-panel">
+                  <div className="panel-heading"><div><span className="eyebrow">MARKET STRUCTURE</span><h3>Timeframe context</h3></div><button className="subtle-icon"><CircleHelp size={15}/></button></div>
+                  {["H1","M15","M5"].map((tf, i) => <div className="context-row" key={tf}><span className="tf-badge">{tf}</span><div><strong>{["Major context","Active structure","Execution"][i]}</strong><small>Waiting for confirmed bars</small></div><span className="pending-state">PENDING</span></div>)}
+                </section>
+                <section className="panel rail-panel signal-panel">
+                  <div className="panel-heading"><div><span className="eyebrow">SIGNAL ENGINE</span><h3>Active opportunity</h3></div><span className="live-label">IDLE</span></div>
+                  <div className="signal-empty"><Crosshair size={21}/><strong>No active signal</strong><span>Signals appear after data validation and setup confirmation.</span></div>
+                </section>
+                <section className="panel rail-panel">
+                  <div className="panel-heading"><div><span className="eyebrow">SYSTEM HEALTH</span><h3>Connection monitor</h3></div></div>
+                  <div className="health-row"><span>MT5 terminal</span><strong className="offline-text">Disconnected</strong></div>
+                  <div className="health-row"><span>Last completed candle</span><strong>—</strong></div>
+                  <div className="health-row"><span>Spread</span><strong>—</strong></div>
+                  <div className="health-row"><span>Last sync</span><strong>—</strong></div>
+                </section>
+              </aside>
+            </div>
+          ) : (
+            <section className="panel placeholder-page"><div className="placeholder-icon"><Activity size={24}/></div><h2>{activeNav}</h2><p>This module is part of the VELTRIX build roadmap. Its data services and permissions will be implemented before it is enabled.</p><span className="coming-soon">FOUNDATION PHASE</span></section>
+          )}
+
+          <footer className="app-footer"><span>VELTRIX TERMINAL <span className="footer-separator">·</span> FOUNDATION BUILD</span><span>PRECISION IN EVERY MOVE.</span></footer>
+        </section>
+      </div>
+    </main>
+  );
+}

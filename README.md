@@ -4,6 +4,21 @@
 
 VELTRIX is a standalone, mobile-first XAUUSD market-analysis platform. It is designed around multi-timeframe price action, structural support and resistance, explainable trade setups, auditable signal lifecycle records, and controlled read-only student access.
 
+## Current status
+
+**Foundation UI scaffold committed.** The current application is a front-end shell only. It does not display live or simulated prices, does not calculate trading signals, and does not connect to MT5 or Supabase yet.
+
+## Run locally
+
+Requirements: Node.js 20.9+.
+
+```bash
+npm install
+npm run dev
+```
+
+Open http://localhost:3000.
+
 ## Product scope
 
 - Instrument: XAUUSD.
@@ -14,9 +29,9 @@ VELTRIX is a standalone, mobile-first XAUUSD market-analysis platform. It is des
 - Roles: one owner/administrator and up to 10 read-only students.
 - Market data: owner-authorised MT5/HFM connection, subject to broker data-redistribution permissions.
 
-## Core modules
+## Modules
 
-- **VELTRIX Terminal** — full-screen responsive chart.
+- **VELTRIX Terminal** — full-screen responsive chart workspace.
 - **VELTRIX Intelligence** — multi-timeframe structure and setup analysis.
 - **VELTRIX Signals** — signal lifecycle and trade levels.
 - **VELTRIX Journal** — immutable signal/event history.
@@ -24,20 +39,15 @@ VELTRIX is a standalone, mobile-first XAUUSD market-analysis platform. It is des
 - **VELTRIX Command** — owner administration.
 - **VELTRIX Feed** — market-data connection and freshness monitoring.
 
-## Development status
-
-This repository currently contains the approved brand and initial product/architecture specifications. Application implementation, market-data integration, strategy validation and deployment are not yet complete.
-
-## Security
-
-Never commit credentials, account identifiers, API keys, private broker information, production environment files, or student personal data. Use environment variables and managed secrets. This repository is public; all committed content must be safe for public disclosure.
-
 ## Documentation
 
 - [Brand system](docs/BRAND.md)
 - [Product specification](docs/PRODUCT_SPEC.md)
 - [Architecture and security](docs/ARCHITECTURE.md)
-- [Initial setup variables](.env.example)
+
+## Security
+
+Never commit credentials, account identifiers, API keys, database credentials, private broker information, production environment files, or student personal data. This repository is public; all committed content must be safe for public disclosure.
 
 ## Disclaimer
 
