@@ -19,9 +19,23 @@ export interface SignalUpdate {
 }
 export interface ClosedSignalCandle { time:number; high:number; low:number }
 
+function validateSignal(signal:ManagedSignal):void {
+  if(!signal.id || !["buy","sell"].includes(signal.direction) ||
+    ![signal.entry,signal.stopLoss,signal.tp1,signal.tp2,signal.tp3].every(Number.isFinite) ||
+    signal.entry<=0 || signal.stopLoss<=0 || signal.tp1<=0 || signal.tp2<=0 || signal.tp3<=0 ||
+    !["open","tp1","tp2","tp3","stop-loss","ambiguous"].includes(signal.status) ||
+    (signal.lastEvaluatedUtc!==null&&!Number.isFinite(signal.lastEvaluatedUtc)))
+    throw new Error("Signal contains invalid identity, direction, prices, status or timestamp.");
+  const ordered=signal.direction==="buy"
+    ? signal.stopLoss<signal.entry && signal.tp1>signal.entry && signal.tp2>signal.tp1 && signal.tp3>signal.tp2
+    : signal.stopLoss>signal.entry && signal.tp1<signal.entry && signal.tp2<signal.tp1 && signal.tp3<signal.tp2;
+  if(!ordered) throw new Error("Signal stop and targets must be correctly ordered around entry.");
+}
+
 /** Conservative bar evaluation: if a stop and target are both inside one candle,
  * ordering cannot be known from OHLC, so the result is explicitly ambiguous. */
 export function evaluateSignalCandle(signal:ManagedSignal,candle:ClosedSignalCandle):SignalUpdate {
+  validateSignal(signal);
   if(![candle.time,candle.high,candle.low].every(Number.isFinite)||candle.high<candle.low)
     throw new Error("Signal evaluation requires a valid closed candle.");
   if(signal.lastEvaluatedUtc!==null&&candle.time<=signal.lastEvaluatedUtc)
@@ -47,11 +61,8 @@ export function evaluateSignalCandle(signal:ManagedSignal,candle:ClosedSignalCan
 }
 
 /** Applies a confirmed M5 swing stop only after TP1; stop can tighten, never widen. */
-export function applyConfirmedSwingTrail(
-  signal:ManagedSignal,
-  confirmedSwingPrice:number,
-  buffer:number,
-):ManagedSignal {
+export function applyConfirmedSwingTrail(signal:ManagedSignal,confirmedSwingPrice:number,buffer:number):ManagedSignal {
+  validateSignal(signal);
   if(signal.status!=="tp1"&&signal.status!=="tp2") throw new Error("Swing trailing is available only after TP1 and before TP3.");
   if(!Number.isFinite(confirmedSwingPrice)||!Number.isFinite(buffer)||buffer<0)
     throw new Error("Swing price and non-negative buffer must be finite.");
@@ -63,7 +74,7 @@ export function applyConfirmedSwingTrail(
   return {...signal,stopLoss:proposed};
 }
 
-/** Enforces one new-entry signal at a time until TP2 is reached. */
+/** An ambiguous signal blocks new entries until manually resolved; terminal exits do not. */
 export function mayCreateIndependentSignal(existing:ManagedSignal[]):boolean {
-  return !existing.some(s=>s.status==="open"||s.status==="tp1");
+  return !existing.some(s=>s.status==="open"||s.status==="tp1"||s.status==="ambiguous");
 }

@@ -12,9 +12,13 @@ describe("signal lifecycle",()=>{
  it("does not assume intrabar ordering when stop and target are both hit",()=>{
   const result=evaluateSignalCandle(base,{time:1,high:2003,low:1989});
   expect(result.event).toBe("ambiguous");
+  expect(mayCreateIndependentSignal([result.signal])).toBe(false);
  });
  it("does not permit a second signal before TP2",()=>{
   expect(mayCreateIndependentSignal([base])).toBe(false);
+ });
+ it("rejects malformed stop and target ordering",()=>{
+  expect(()=>evaluateSignalCandle({...base,tp2:2001.5},{time:1,high:2002.1,low:1995})).toThrow(/ordered/);
  });
  it("tightens a confirmed swing stop without widening it",()=>{
   const afterTp1={...base,status:"tp1" as const};
