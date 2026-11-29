@@ -87,11 +87,20 @@ export function buildJournalEventRpcPayload(
   next: SignalJournalState,
   event: JournalEvent,
 ): { signalId: string; expectedStatus: string; nextSignal: Record<string, unknown>; event: Record<string, unknown> } {
-  if (previous.id !== next.id || previous.status === next.status && event.type !== "stop-trail") {
+  if (previous.id !== next.id ||
+      (previous.status === next.status) !== (event.type === "stop-trail")) {
     throw new Error("Journal persistence requires one signal and a valid state transition.");
   }
   if (next.events.length !== previous.events.length + 1) {
     throw new Error("Next journal state must append exactly one lifecycle event.");
+  }
+  const appended = next.events.at(-1);
+  if (!appended || appended.type !== event.type || appended.timeUtc !== event.timeUtc ||
+      appended.price !== event.price || appended.allocation !== event.allocation ||
+      appended.grossPipsPerUnit !== event.grossPipsPerUnit ||
+      appended.netPipsPerUnit !== event.netPipsPerUnit ||
+      appended.newStop !== event.newStop || appended.resolution !== event.resolution) {
+    throw new Error("Persisted event must match the lifecycle event appended to the next state.");
   }
   const summary = summariseJournalSignal(next);
   const details: Record<string, unknown> = {};
