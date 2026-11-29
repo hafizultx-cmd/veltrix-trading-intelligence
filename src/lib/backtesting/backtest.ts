@@ -132,23 +132,26 @@ export function runBacktest(candles:PriceCandle[],candidates:BacktestCandidate[]
     else if(tp2ReachedAt!==null)nextEligibleSignalIndex=tp2ReachedAt;
     else if(exitIndex!==null)nextEligibleSignalIndex=exitIndex;
     else blockedByAmbiguous=true;
-    if(status==="ambiguous"){trades.push({id:candidate.id,setup:candidate.setup,direction:candidate.direction,signalIndex:candidate.signalIndex,entryIndex,signalClose,entryPrice,initialStop:candidate.stopLoss,status,exitIndex,legs,grossPips:null,netPips:null,barsHeld:exitIndex===null?null:exitIndex-entryIndex,notes});continue;}
-    const closedAllocation=legs.reduce((s,l)=>s+l.allocation,0);
-    const gross=legs.reduce((s,l)=>s+l.grossPips*l.allocation,0);
+    const closedAllocation=legs.reduce((sum,leg)=>sum+leg.allocation,0);
+    const gross=legs.reduce((sum,leg)=>sum+leg.grossPips*leg.allocation,0);
     const costs=config.commissionPipsRoundTurn*closedAllocation;
-    const net=legs.reduce((s,l)=>s+l.netPips*l.allocation,0)-costs;
+    const net=legs.reduce((sum,leg)=>sum+leg.netPips*leg.allocation,0)-costs;
     trades.push({id:candidate.id,setup:candidate.setup,direction:candidate.direction,signalIndex:candidate.signalIndex,entryIndex,signalClose,entryPrice,initialStop:candidate.stopLoss,status,exitIndex,legs,grossPips:closedAllocation>0?gross:null,netPips:closedAllocation>0?net:null,barsHeld:exitIndex===null?null:exitIndex-entryIndex,notes});
   }
-  const completed=trades.filter(t=>t.netPips!==null);
+  // Portfolio P&L includes every realised allocation, even if the remaining
+  // position later becomes ambiguous or is still open at the end of the data.
+  // Decisive trade statistics include only positions fully closed by TP or SL.
+  const realised=trades.filter(t=>t.netPips!==null);
+  const completed=realised.filter(t=>["tp1","tp2","tp3","stop-loss"].includes(t.status));
   const wins=completed.filter(t=>(t.netPips??0)>0).length,losses=completed.filter(t=>(t.netPips??0)<0).length;
-  const grossPips=completed.reduce((s,t)=>s+(t.grossPips??0),0),netPips=completed.reduce((s,t)=>s+(t.netPips??0),0);
-  const positive=completed.filter(t=>(t.netPips??0)>0).reduce((s,t)=>s+(t.netPips??0),0);
-  const negativeAbs=Math.abs(completed.filter(t=>(t.netPips??0)<0).reduce((s,t)=>s+(t.netPips??0),0));
+  const grossPips=realised.reduce((sum,t)=>sum+(t.grossPips??0),0),netPips=realised.reduce((sum,t)=>sum+(t.netPips??0),0);
+  const positive=completed.filter(t=>(t.netPips??0)>0).reduce((sum,t)=>sum+(t.netPips??0),0);
+  const negativeAbs=Math.abs(completed.filter(t=>(t.netPips??0)<0).reduce((sum,t)=>sum+(t.netPips??0),0));
+
   const decisive=wins+losses;
   // Realised drawdown follows the actual exit chronology, including partial
   // exits from overlapping runners. Signal order is not necessarily exit order.
   const realisedEvents=trades
-    .filter(t=>t.status!=="ambiguous")
     .flatMap(t=>t.legs.map((leg,index)=>({
       exitIndex:leg.exitIndex,
       order:index,
