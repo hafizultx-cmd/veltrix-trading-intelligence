@@ -27,20 +27,20 @@ describe("evaluateZoneLifecycle", () => {
 
   it("recognises a resistance-to-support flip only after retest and confirmation", () => {
     const candles = bars(
-      [100, 102, 103, 100.5, 102],
-      [100, 102, 103, 102, 103],
-      [100, 102, 102, 100, 101],
+      [100, 102, 103, 102, 101.2, 102],
+      [100, 102, 103, 103, 102, 103],
+      [100, 102, 102, 101, 100.5, 101],
     );
-    const result = evaluateZoneLifecycle(resistance, candles, 4, 2, { breakConfirmBars: 2 });
+    const result = evaluateZoneLifecycle(resistance, candles, 5, 2, { breakConfirmBars: 2 });
     expect(result.status).toBe("flipped");
-    expect(result.statusIndex).toBe(4);
+    expect(result.statusIndex).toBe(5);
   });
 
   it("does not inspect candles after currentIndex", () => {
-    const candles = bars([100, 102, 103, 100, 98, 97]);
-    const result = evaluateZoneLifecycle(resistance, candles, 2, 2, { breakConfirmBars: 2 });
+    const candles = bars([100, 102, 102, 103, 90, 90]);
+    const result = evaluateZoneLifecycle(resistance, candles, 3, 2, { breakConfirmBars: 2 });
     expect(result.status).toBe("broken");
-    expect(result.statusIndex).toBe(2);
+    expect(result.statusIndex).toBe(3);
   });
 
   it("expires untouched active zones after the configured age", () => {
