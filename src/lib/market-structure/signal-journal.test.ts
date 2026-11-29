@@ -25,7 +25,7 @@ describe("signal journal lifecycle",()=>{
   it("rejects entry confirmation earlier than the signal timestamp",()=>{
     expect(()=>applyJournalEvent(base(),{type:"entry-confirmed",timeUtc:99,price:2000}))
       .toThrow(/cannot precede the signal time/);
-    const invalid={...base(),status:"open" as const,entryTimeUtc:99};
+    const invalid={...base(),status:"open" as const,entryPrice:2000,entryTimeUtc:99};
     expect(()=>summariseJournalSignal(invalid)).toThrow(/cannot precede the signal time/);
   });
   it("records explicit partial exits and calculates realised net outcome",()=>{
