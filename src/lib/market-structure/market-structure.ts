@@ -109,6 +109,10 @@ export function analyzeMarketStructure(
     }
   }
 
+  // A confirmed high and low with no close-break establishes a neutral range;
+  // without both boundaries, the available history remains insufficient.
+  if (bias === "insufficient-data" && previousHigh && previousLow) bias = "range";
+
   return {
     bias,
     swings,

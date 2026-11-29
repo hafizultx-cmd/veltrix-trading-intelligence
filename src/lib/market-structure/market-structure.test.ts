@@ -26,6 +26,18 @@ describe("analyzeMarketStructure", () => {
     expect(result.bias).toBe("bullish");
   });
 
+  it("classifies confirmed swing boundaries without a break as range", () => {
+    const candles = make(
+      [10, 12, 10, 11, 10, 11],
+      [7, 6, 7, 6, 7, 6],
+      [9, 10, 9, 10, 9, 10],
+    );
+    const result = analyzeMarketStructure(candles, { leftBars: 1, rightBars: 1 });
+    expect(result.latestConfirmedHigh).not.toBeNull();
+    expect(result.latestConfirmedLow).not.toBeNull();
+    expect(result.bias).toBe("range");
+  });
+
   it("rejects unordered candles and invalid pivot configuration", () => {
     const candles = make([10, 11], [8, 7], [9, 10]);
     expect(() => analyzeMarketStructure([...candles].reverse())).toThrow(/oldest-to-newest/);
