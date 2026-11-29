@@ -16,6 +16,12 @@ describe("signal journal lifecycle",()=>{
     expect(summariseJournalSignal(cancelled).outcome).toBe("cancelled");
     expect(()=>applyJournalEvent(entry(base()),{type:"cancelled",timeUtc:120})).toThrow(/pending-entry/);
   });
+  it("rejects entry confirmation earlier than the signal timestamp",()=>{
+    expect(()=>applyJournalEvent(base(),{type:"entry-confirmed",timeUtc:99,price:2000}))
+      .toThrow(/cannot precede the signal time/);
+    const invalid={...base(),status:"open" as const,entryTimeUtc:99};
+    expect(()=>summariseJournalSignal(invalid)).toThrow(/cannot precede the signal time/);
+  });
   it("records explicit partial exits and calculates realised net outcome",()=>{
     let s=entry(base());
     s=applyJournalEvent(s,{type:"tp1",timeUtc:120,price:2002,allocation:0.4,grossPipsPerUnit:20,netPipsPerUnit:19});
