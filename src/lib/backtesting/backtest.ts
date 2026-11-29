@@ -93,14 +93,17 @@ export function runBacktest(candles:PriceCandle[],candidates:BacktestCandidate[]
       candidate.stopLoss>entryPrice&&candidate.targets.tp1<entryPrice&&candidate.targets.tp2<candidate.targets.tp1&&candidate.targets.tp3<candidate.targets.tp2;
     if(!ordered){rejectedCandidates++;continue;}
     const legs:BacktestExitLeg[]=[];let status:BacktestExitReason="end-of-data",exitIndex:number|null=null;
-    let remaining=1;let tp2ReachedAt:number|null=null;const notes:string[]=["Entry filled at the next candle open with adverse spread and slippage."];
+    let remaining=1;let tp2ReachedAt:number|null=null;
+    const reachedTargets=new Set<"tp1"|"tp2"|"tp3">();
+    const notes:string[]=["Entry filled at the next candle open with adverse spread and slippage."];
     for(let i=entryIndex;i<candles.length&&remaining>1e-10;i++){
       const range=executableRange(candles[i],candidate.direction,half);
       const stopHit=candidate.direction==="buy"?range.low<=candidate.stopLoss:range.high>=candidate.stopLoss;
       const executableOpen=candidate.direction==="buy"?candles[i].open-half:candles[i].open+half;
       const gapThroughStop=stopHit&&(candidate.direction==="buy"?executableOpen<=candidate.stopLoss:executableOpen>=candidate.stopLoss);
       const targets=(["tp1","tp2","tp3"] as const).map(t=>({target:t,price:candidate.targets[t],hit:candidate.direction==="buy"?range.high>=candidate.targets[t]:range.low<=candidate.targets[t]}));
-      const hitTargets=targets.filter(t=>t.hit&&!legs.some(l=>l.target===t.target));
+      const hitTargets=targets.filter(t=>t.hit&&!reachedTargets.has(t.target));
+      for(const target of hitTargets)reachedTargets.add(target.target);
       if(hitTargets.some(t=>t.target==="tp2")&&tp2ReachedAt===null)tp2ReachedAt=i;
       const pending=hitTargets.filter(t=>config.targetAllocations[t.target]>0);
       if(stopHit&&hitTargets.length&&!gapThroughStop){
