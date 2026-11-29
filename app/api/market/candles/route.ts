@@ -140,7 +140,7 @@ async function db<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export async function POST(request: NextRequest) {
   const contentLengthHeader = request.headers.get("content-length");
-  const contentLength = contentLengthHeader && /^\\d+$/.test(contentLengthHeader)
+  const contentLength = contentLengthHeader && /^\d+$/.test(contentLengthHeader)
     ? Number(contentLengthHeader)
     : 0;
   if (contentLength > maxPayloadBytes) {
