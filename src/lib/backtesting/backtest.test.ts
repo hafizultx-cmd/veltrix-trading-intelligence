@@ -106,6 +106,20 @@ describe("runBacktest",()=>{
   expect(result.summary.wins).toBe(0);
   expect(result.summary.winRate).toBeNull();
  });
+ it("activates a confirmed long swing stop only on a later candle after TP1",()=>{
+  const trailed={...candidate,trailingStops:[{effectiveFromIndex:3,stopLoss:101.1}]};
+  const data=bars([[100,101,99.5,100.5],[101,101.5,100.5,101],[102.5,102.6,102.1,102.3],[101.2,101.4,100.8,101]]);
+  const result=runBacktest(data,[trailed],config);
+  expect(result.trades[0].legs.map(leg=>leg.target)).toEqual(["tp1","stop-loss"]);
+  expect(result.trades[0].legs[1].exitPrice).toBeCloseTo(101.05);
+ });
+ it("rejects a swing stop that reaches or crosses entry",()=>{
+  const trailed={...candidate,trailingStops:[{effectiveFromIndex:3,stopLoss:101.15}]};
+  const data=bars([[100,101,99.5,100.5],[101,101.5,100.5,101],[102,102.5,101.5,102],[102,102.5,101.5,102]]);
+  const result=runBacktest(data,[trailed],config);
+  expect(result.summary.rejectedCandidates).toBe(1);
+  expect(result.trades).toHaveLength(0);
+ });
  it("unlocks a new signal when TP2 is reached even with zero TP2 allocation",()=>{
   const data=bars([[100,101,99.5,100.5],[101,101.5,100.5,101],[102,102.5,101.5,102.2],[102.8,103.2,102.5,103],[103,103.5,102.8,103.2],[104,104.5,103.5,104.2]]);
   const firstConfig={...config,targetAllocations:{tp1:0.5,tp2:0,tp3:0.5}};
