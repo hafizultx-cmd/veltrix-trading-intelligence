@@ -27,6 +27,10 @@ function validateConfig(c:WalkForwardConfig):void {
  !Number.isFinite(c.maxStopDistancePips)||c.maxStopDistancePips<=0||!Number.isFinite(c.minimumRiskRewardTp1)||c.minimumRiskRewardTp1<0||
  !Number.isFinite(c.minReactionDistance)||c.minReactionDistance<=0||!Number.isInteger(c.separationBars)||c.separationBars<1)
  throw new Error("Walk-forward risk and zone settings must be explicit valid values.");
+ if(c.trailingStop&&(!Number.isInteger(c.trailingStop.leftBars)||c.trailingStop.leftBars<1||
+  !Number.isInteger(c.trailingStop.rightBars)||c.trailingStop.rightBars<1||
+  !Number.isFinite(c.trailingStop.buffer)||c.trailingStop.buffer<0))
+  throw new Error("Optional M5 trailing settings require positive pivot bars and a non-negative buffer.");
 }
 /** The first M5 candle whose OPEN is at or after zone availability. Earlier
  * candles may straddle the confirmation boundary and must not be used as
