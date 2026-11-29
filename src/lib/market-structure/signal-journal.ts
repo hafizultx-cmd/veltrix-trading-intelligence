@@ -182,17 +182,19 @@ export function applyJournalEvent(state: SignalJournalState, event: JournalEvent
         if (Math.abs(total - 1) > 1e-8) throw new Error("Final TP3/stop-loss event must account for the entire remaining allocation.");
       }
       break;
-    case "stop-trail":
-      if (!["tp1", "tp2"].includes(state.status) || event.newStop === undefined || !finitePositive(event.newStop))
-        throw new Error("Stop trailing requires TP1/TP2 state and an explicit valid stop price.");
+    case "stop-trail": {
+      const confirmedEntryPrice = state.entryPrice;
+      if (!["tp1", "tp2"].includes(state.status) || confirmedEntryPrice === null || event.newStop === undefined || !finitePositive(event.newStop))
+        throw new Error("Stop trailing requires a filled TP1/TP2 position and an explicit valid stop price.");
       if (state.direction === "buy") {
-        if (event.newStop <= state.stopLossCurrent || event.newStop >= state.entryPrice)
+        if (event.newStop <= state.stopLossCurrent || event.newStop >= confirmedEntryPrice)
           throw new Error("Buy trailing stop must tighten while remaining below entry.");
-      } else if (event.newStop >= state.stopLossCurrent || event.newStop <= state.entryPrice) {
+      } else if (event.newStop >= state.stopLossCurrent || event.newStop <= confirmedEntryPrice) {
         throw new Error("Sell trailing stop must tighten while remaining above entry.");
       }
       next.stopLossCurrent = event.newStop;
       break;
+    }
     case "ambiguous":
       next.status = "ambiguous";
       break;
