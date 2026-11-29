@@ -193,4 +193,57 @@ describe("MT5 market candle ingestion", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(String(fetchMock.mock.calls[0][0])).toContain("market_feed_status");
   });
+
+  it("stores broker precision and computes live spread using the broker point size", async () => {
+    process.env.VELTRIX_INGEST_TOKEN = "test-secret";
+    process.env.SUPABASE_URL = "https://example.supabase.co";
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "test-service-role-key";
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const response = await POST(request({
+      symbol: "XAUUSD",
+      timeframe: "M1",
+      candles: [],
+      symbolQuote: {
+        digits: 3,
+        point: 0.001,
+        tradeTickSize: 0.001,
+        tradeTickValue: 1,
+        bid: 2650.125,
+        ask: 2650.145,
+        tickTimeUtc: new Date(Date.now() - 1_000).toISOString(),
+      },
+    }, "test-secret"));
+
+    expect(response.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[0][0])).toContain("market_symbol_quotes");
+    const stored = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    expect(stored.live_spread_points).toBeCloseTo(20, 8);
+    expect(stored.digits).toBe(3);
+    expect(stored.point).toBe(0.001);
+  });
+
+  it("rejects invalid broker precision metadata before contacting storage", async () => {
+    process.env.VELTRIX_INGEST_TOKEN = "test-secret";
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const response = await POST(request({
+      symbol: "XAUUSD",
+      timeframe: "M1",
+      candles: [],
+      symbolQuote: {
+        digits: 3,
+        point: 0,
+        tradeTickSize: 0.001,
+        tradeTickValue: 1,
+        bid: 2650.125,
+        ask: 2650.145,
+        tickTimeUtc: null,
+      },
+    }, "test-secret"));
+
+    expect(response.status).toBe(400);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
 });
